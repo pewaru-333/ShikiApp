@@ -1,28 +1,31 @@
 package org.application.shikiapp.shared.utils.extensions
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.PointerMatcher
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import org.application.shikiapp.shared.utils.ui.VideoPlayerController
 
 actual fun Modifier.playerKeyEvents(controller: VideoPlayerController) = onPreviewKeyEvent { event ->
-    if (controller.controls.expandedEpisodes || event.isCtrlPressed ||
-        event.isAltPressed || event.isMetaPressed
-    ) return@onPreviewKeyEvent false
+    if (controller.controls.expandedEpisodes || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) {
+        return@onPreviewKeyEvent false
+    }
 
     when (event.type) {
         KeyEventType.KeyDown -> when (event.key) {
-            Key.Tab -> {
-                controller.controls.refreshInteractionMillis()
-                false
-            }
+            Key.Tab -> { controller.controls.refreshInteractionMillis(); false }
 
             Key.DirectionUp, Key.DirectionDown -> {
                 val sign = if (event.key == Key.DirectionUp) 1.0f else -1.0f
-                controller.setVolume((controller.state.volume + sign * 0.05f))
+                controller.setVolume(controller.state.volume + sign * 0.05f)
                 controller.controls.showVolume()
                 true
             }
@@ -32,15 +35,12 @@ actual fun Modifier.playerKeyEvents(controller: VideoPlayerController) = onPrevi
         }
 
         KeyEventType.KeyUp -> when (event.key) {
-            Key.J -> {
-                controller.controls.refreshInteractionMillis()
-                controller.showSubtitles()
-                true
-            }
+            Key.J -> { controller.showSubtitles(); true }
             Key.F -> { controller.toggleFullscreen(); true }
             Key.Spacebar -> { controller.togglePlayPause(); true }
             Key.DirectionLeft -> { controller.seek(-10f); true }
             Key.DirectionRight -> { controller.seek(10f); true }
+            Key.DirectionUp, Key.DirectionDown -> true
 
             else -> false
         }
@@ -50,30 +50,34 @@ actual fun Modifier.playerKeyEvents(controller: VideoPlayerController) = onPrevi
 }
 
 
-actual fun Modifier.playerMouseEvents(controller: VideoPlayerController) = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Main)
-
-            when (event.type) {
-                PointerEventType.Move -> controller.controls.refreshInteractionMillis()
-
-                PointerEventType.Release -> {
-                    if (event.changes.none(PointerInputChange::isConsumed) && !controller.controls.isSliderDragging) {
-                        controller.togglePlayPause()
-                        event.changes.forEach(PointerInputChange::consume)
+@OptIn(ExperimentalFoundationApi::class)
+actual fun Modifier.playerMouseEvents(controller: VideoPlayerController) = pointerInput(controller) {
+    coroutineScope {
+        launch {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Main)
+                    if (event.type == PointerEventType.Move) {
+                        controller.controls.refreshInteractionMillis()
                     }
                 }
+            }
+        }
+
+        detectTapGestures(PointerMatcher.mouse(PointerButton.Primary)) {
+            if (!controller.controls.isSliderDragging) {
+                controller.togglePlayPause()
             }
         }
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 actual fun Modifier.playerFocusRequest(onRequest: () -> Unit) = pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
-            if (event.type == PointerEventType.Press) {
+            if (event.type == PointerEventType.Press && event.button == PointerButton.Primary) {
                 onRequest()
             }
         }
