@@ -19,27 +19,22 @@ compose-paging = "3.5.3"
 kotlin = "2.4.21"
 kotlinx-coroutines = "1.11.0"
 kotlinx-datetime = "0.8.0"
-kotlinx-serialization-json = "1.12.0"
+kotlinx-serialization-json = "1.13.0"
 
 # Network
 apollo-api = "5.2.0"
-ktor = "3.6.1"
-
-# WebView (desktop)
-javafx = "25.0.2"
+ktor = "3.6.2"
 
 # Video (Android)
 libass = "0.5.1"
 
 # Utils
 coil = "3.6.3"
-icu = "79.1"
 ksoup = "0.2.6"
 zoomable = "2.16.0"
-jna = "5.19.1" # jvm
 
 # Build
-gradle = "9.5.1"
+agp = "9.5.3"
 
 [libraries]
 # AndroidX
@@ -93,22 +88,12 @@ coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref 
 coil-gif = { group = "io.coil-kt.coil3", name = "coil-gif", version.ref = "coil" }
 coil-network-ktor = { group = "io.coil-kt.coil3", name = "coil-network-ktor3", version.ref = "coil" }
 
-# WebView (desktop)
-javafx-base = { group = "org.openjfx", name = "javafx-base", version.ref = "javafx" }
-javafx-graphics = { group = "org.openjfx", name = "javafx-graphics", version.ref = "javafx" }
-javafx-controls = { group = "org.openjfx", name = "javafx-controls", version.ref = "javafx" }
-javafx-media = { group = "org.openjfx", name = "javafx-media", version.ref = "javafx" }
-javafx-web = { group = "org.openjfx", name = "javafx-web", version.ref = "javafx" }
-javafx-swing = { group = "org.openjfx", name = "javafx-swing", version.ref = "javafx" }
-
 # Video (Android)
 libass = { group = "io.github.peerless2012", name = "ass-media", version.ref = "libass" }
 
 # Utils
-icu4j = { group = "com.ibm.icu", name = "icu4j", version.ref = "icu" }
 ksoup = { group = "com.fleeksoft.ksoup", name = "ksoup", version.ref = "ksoup" }
 zoomable = { group = "net.engawapg.lib", name = "zoomable", version.ref = "zoomable" }
-jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
 
 [bundles]
 media3 = [
@@ -126,9 +111,9 @@ ktor = [
 
 [plugins]
 # Android
-androidMultiplatformKotlinLibrary = { id = "com.android.kotlin.multiplatform.library", version.ref = "gradle" }
-androidApplication = { id = "com.android.application", version.ref = "gradle" }
-androidLibrary = { id = "com.android.library", version.ref = "gradle" }
+androidMultiplatformKotlinLibrary = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
+androidApplication = { id = "com.android.application", version.ref = "agp" }
+androidLibrary = { id = "com.android.library", version.ref = "agp" }
 
 # JetBrains / Compose
 composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
