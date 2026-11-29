@@ -4,24 +4,20 @@ package org.application.shikiapp.shared.utils.ui
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.v2.WindowState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.application.shikiapp.shared.utils.BLANK
 
-val LocalWindowManager = staticCompositionLocalOf<WindowManager> {
-    error(BLANK)
-}
+val LocalWindowManager = staticCompositionLocalOf<WindowManager> { throw IllegalStateException() }
 
 @Stable
 class WindowManager(private val windowState: WindowState, private val scope: CoroutineScope) {
-    private var bounds by mutableStateOf(DpRect(DpOffset.Zero, DpSize.Zero))
-    private var placement by mutableStateOf(WindowPlacement.Maximized)
-
-    private var counter = 0
+    private var bounds: DpRect? = null
+    private var resize = false
 
     val isFullscreen: Boolean
         get() = windowState.placement == WindowPlacement.Fullscreen
@@ -30,8 +26,8 @@ class WindowManager(private val windowState: WindowState, private val scope: Cor
         if (isFullscreen) {
             exitFullscreen()
         } else {
-            bounds = windowState.bounds
-            placement = windowState.placement
+            bounds = if (windowState.placement == WindowPlacement.Floating) windowState.bounds
+            else null
 
             windowState.requestPlacement(WindowPlacement.Fullscreen)
         }
@@ -40,25 +36,25 @@ class WindowManager(private val windowState: WindowState, private val scope: Cor
     fun exitFullscreen() {
         if (!isFullscreen) return
 
-        windowState.requestBounds { bounds }
+        val restoreBounds = bounds
         windowState.requestPlacement(WindowPlacement.Floating)
 
         scope.launch {
-            snapshotFlow { windowState.placement }
-                .first { it == WindowPlacement.Floating }
-                .let {
-                    if (placement == WindowPlacement.Maximized) {
-                        windowState.requestPlacement(WindowPlacement.Maximized)
-                    } else {
-                        windowState.requestSize(resizeFloating())
-                    }
-                }
-        }
-    }
+            snapshotFlow { windowState.placement }.first { it == WindowPlacement.Floating }
 
-    private fun resizeFloating() = with(bounds.size) {
-        if (++counter % 2 == 0) copy(width + 1.dp, height + 1.dp)
-        else copy(width - 1.dp, height - 1.dp)
+            if (restoreBounds == null) {
+                windowState.requestPlacement(WindowPlacement.Maximized)
+            } else {
+                val dpDelta = if (resize) 1.dp else (-1).dp
+                resize = !resize
+                windowState.requestBounds(
+                    restoreBounds.copy(
+                        right = restoreBounds.right + dpDelta,
+                        bottom = restoreBounds.bottom + dpDelta
+                    )
+                )
+            }
+        }
     }
 }
 
@@ -66,5 +62,5 @@ class WindowManager(private val windowState: WindowState, private val scope: Cor
 fun rememberWindowManager(windowState: WindowState): WindowManager {
     val scope = rememberCoroutineScope()
 
-    return remember(windowState, scope) { WindowManager(windowState, scope) }
+    return remember(windowState) { WindowManager(windowState, scope) }
 }
