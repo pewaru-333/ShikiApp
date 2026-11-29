@@ -5,7 +5,5 @@ import org.application.shikiapp.shared.utils.data.preferences.Preferences
 import org.application.shikiapp.shared.utils.data.preferences.PreferencesDesktop
 
 class Module(override val services: AppServices) : AppModule {
-    override val preferences by lazy {
-        Preferences(PreferencesDesktop(services.config))
-    }
+    override val preferences by lazy { Preferences(PreferencesDesktop(services.config)) }
 }
