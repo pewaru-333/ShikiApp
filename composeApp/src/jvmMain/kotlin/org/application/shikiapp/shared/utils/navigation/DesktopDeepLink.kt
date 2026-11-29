@@ -1,124 +1,236 @@
 package org.application.shikiapp.shared.utils.navigation
 
+import org.application.shikiapp.shared.AppServices
+import org.application.shikiapp.shared.network.client.ApiRoutes
+import org.application.shikiapp.shared.platform.Platform
 import java.io.BufferedReader
 import java.io.File
-import java.io.InputStreamReader
-import java.io.PrintWriter
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.Socket
+import java.io.IOException
+import java.net.*
+import java.nio.file.Files
+import java.util.Base64
 
 // https://github.com/OpenHub-Store/GitHub-Store/blob/f6c83ddf49bf750e4c1491fb063c86ad2aee797c/composeApp/src/jvmMain/kotlin/zed/rainxch/githubstore/DesktopDeepLink.kt
 object DesktopDeepLink {
-
     private const val PORT = 47632
-    private val SCHEMES = listOf("app", "darkshiki", "ru.libapp.oauth")
+    private const val MAX_URI_BYTES = 8192
+    private val loopback = InetAddress.getByName("127.0.0.1")
+    private val animeLibRedirect = URI(ApiRoutes.REDIRECT_URI_LIB)
 
-    fun registerUriSchemeIfNeeded(userAgent: String) {
-        val system = System.getProperty("os.name").orEmpty().lowercase()
-
-        if (system.contains("win")) registerWindows(userAgent)
-        else if (system.contains("linux")) registerLinux(userAgent)
+    fun registerUriSchemeIfNeeded(services: AppServices) {
+        val config = services.config
+        val scheme = URI(config.redirectUri).scheme?.lowercase() ?: return
+        val owner = if (config.userAgent == "DarkShiki") "ShikiRip" else config.userAgent
+        val schemes = listOf(scheme, animeLibRedirect.scheme)
+        if (Platform.isWindows()) registerWindows(owner, schemes)
+        else if (Platform.isLinux()) registerLinux(owner, schemes)
     }
 
-    private fun registerWindows(userAgent: String) {
-        for (scheme in SCHEMES) {
-            val checkResult = runCommand("reg", "query", "HKCU\\SOFTWARE\\Classes\\$scheme", "/ve")
-            if (checkResult != null && checkResult.contains("URL:")) continue
+    private fun registerWindows(owner: String, schemes: List<String>) {
+        val exePath = resolveAppPath() ?: return
+        val script = DesktopDeepLink::class.java
+            .getResourceAsStream("/deeplink-windows.txt")
+            ?.bufferedReader()
+            ?.use(BufferedReader::readText)
+            ?: return
 
-            val exePath = resolveExePath() ?: return
-
-            // Стандарт
-            runCommand("reg", "add", "HKCU\\SOFTWARE\\Classes\\$scheme", "/ve", "/d", "URL:$userAgent", "/f")
-            runCommand("reg", "add", "HKCU\\SOFTWARE\\Classes\\$scheme", "/v", "URL Protocol", "/d", "", "/f")
-            runCommand("reg", "add", "HKCU\\SOFTWARE\\Classes\\$scheme\\DefaultIcon", "/ve", "/d", "\"$exePath\",1", "/f")
-
-            // Без cmd путь не добавляется в реестр
-            val commandKey = "HKCU\\SOFTWARE\\Classes\\$scheme\\shell\\open\\command"
-            val commandValue = "\\\"$exePath\\\" \\\"%1\\\""
-
-            runCommand("cmd.exe", "/c", "reg add \"$commandKey\" /ve /d \"$commandValue\" /f")
-        }
-    }
-
-    private fun registerLinux(userAgent: String) {
-        val desktopFileName = "$userAgent-deeplink"
-        val appsDir = File(System.getProperty("user.home"), ".local/share/applications")
-        val desktopFile = File(appsDir, "$desktopFileName.desktop")
-
-        val exePath = resolveExePath() ?: return
-
-        appsDir.mkdirs()
-
-        val mimeTypes = SCHEMES.joinToString(";") { "x-scheme-handler/$it" } + ";"
-
-        desktopFile.writeText(
-            """
-            [Desktop Entry]
-            Type=Application
-            Name=$userAgent
-            Exec="$exePath" %u
-            Terminal=false
-            MimeType=$mimeTypes
-            NoDisplay=true
-            """.trimIndent()
+        runCommand(
+            command = listOf(
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-EncodedCommand",
+                Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
+            ),
+            environment = mapOf(
+                "SHIKI_EXE" to exePath,
+                "SHIKI_OWNER" to owner,
+                "SHIKI_SCHEMES" to schemes.joinToString(",")
+            )
         )
+    }
 
-        runCommand("update-desktop-database", appsDir.absolutePath)
+    private fun registerLinux(owner: String, schemes: List<String>) {
+        val exePath = resolveAppPath() ?: return
+        if ('=' in exePath) return
 
-        for (scheme in SCHEMES) {
-            runCommand("xdg-mime", "default", "$desktopFileName.desktop", "x-scheme-handler/$scheme")
+        val homeDir = Platform.getXdgDataHome()
+            ?.let(::File)
+            ?.takeIf(File::isAbsolute)
+            ?: File(Platform.getUserHome(), ".local/share")
+
+        val appsDir = File(homeDir, "applications")
+        val desktopFile = File(appsDir, "$owner-deeplink.desktop")
+        val mimeTypes = schemes.map { "x-scheme-handler/$it" }
+
+        val template = DesktopDeepLink::class.java
+            .getResourceAsStream("/deeplink-linux")
+            ?.bufferedReader()
+            ?.useLines { it.joinToString("\n") }
+            ?: return
+
+        val entry = template
+            .replace("@OWNER@", owner)
+            .replace("@MIME_TYPES@", mimeTypes.joinToString(separator = ";", postfix = ";"))
+            .replace("@EXEC@", execCommand(exePath))
+
+        try {
+            if (Files.isSymbolicLink(desktopFile.toPath())) return
+
+            if (!desktopFile.isFile || desktopFile.readText() != entry) {
+                Files.createDirectories(appsDir.toPath())
+                desktopFile.writeText(entry)
+                runCommand(listOf("update-desktop-database", appsDir.absolutePath))
+            }
+        } catch (_: Exception) {
+            return
+        }
+
+        val unassigned = mimeTypes.filter(::isLinuxHandlerUnassigned)
+        if (unassigned.isNotEmpty()) {
+            runCommand(
+                command = buildList {
+                    add("xdg-mime")
+                    add("default")
+                    add(desktopFile.name)
+                    addAll(unassigned)
+                }
+            )
         }
     }
 
-    fun tryForwardToRunningInstance(uri: String) = try {
-        Socket("127.0.0.1", PORT).use { socket ->
-            PrintWriter(socket.getOutputStream(), true).println(uri)
+    private fun execCommand(path: String) = buildString(path.length + 2) {
+        if ('%' in path) append("env ")
+        append('"')
+        for (character in path) {
+            when (character) {
+                '\\' -> repeat(4) { append('\\') }
+                '"', '$', '`' -> append("\\\\").append(character)
+                '%' -> append("%%")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> append(character)
+            }
         }
-        true
-    } catch (_: Exception) {
+        append('"')
+    }
+
+    private fun isLinuxHandlerUnassigned(mimeType: String): Boolean = try {
+        val process = ProcessBuilder("xdg-mime", "query", "default", mimeType)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+
+        try {
+            val handler = process.inputStream.bufferedReader().use(BufferedReader::readText)
+            process.waitFor() == 0 && handler.isBlank()
+        } finally {
+            if (process.isAlive) {
+                process.destroyForcibly()
+            }
+        }
+    } catch (_: IOException) {
+        false
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
         false
     }
 
-    fun startInstanceListener(onUri: (String) -> Unit) {
-        val thread = Thread({
+    fun tryForwardToRunningInstance(uri: String, redirectUri: String): Boolean {
+        if (!isLoginUri(uri, URI(redirectUri))) return false
+
+        val payload = "$uri\n".toByteArray(Charsets.UTF_8)
+        if (payload.size > MAX_URI_BYTES) return false
+
+        return try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(loopback, PORT), 500)
+                socket.getOutputStream().write(payload)
+            }
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    private fun isLoginUri(uri: String, redirectUri: URI): Boolean {
+        val url = try {
+            URI(uri)
+        } catch (_: Exception) {
+            return false
+        }
+
+        return if (url.rawQuery.isNullOrBlank() || url.rawFragment != null) false
+        else url.matchesRedirect(redirectUri) || url.matchesRedirect(animeLibRedirect)
+    }
+
+    fun startInstanceListener(redirectUri: String, onUri: (String) -> Unit) {
+        val expected = URI(redirectUri)
+        val thread = Thread {
             try {
-                val server = ServerSocket(PORT, 50, InetAddress.getLoopbackAddress())
-                while (true) {
-                    val client = server.accept()
-                    try {
-                        val reader = BufferedReader(InputStreamReader(client.getInputStream()))
-                        val uri = reader.readLine()
-                        if (!uri.isNullOrBlank()) {
-                            onUri(uri.trim())
+                ServerSocket(PORT, 50, loopback).use { server ->
+                    while (true) {
+                        val socket = server.accept()
+
+                        try {
+                            socket.use { client ->
+                                client.soTimeout = 1000
+                                val bytes = client.getInputStream().readNBytes(MAX_URI_BYTES + 1)
+                                if (bytes.size <= MAX_URI_BYTES) {
+                                    val uri = bytes.toString(Charsets.UTF_8)
+                                        .removeSuffix("\n")
+                                        .removeSuffix("\r")
+
+                                    if (isLoginUri(uri, expected)) {
+                                        onUri(uri)
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {
                         }
-                    } catch (_: Exception) {
-                    } finally {
-                        client.close()
                     }
                 }
             } catch (_: Exception) {
             }
-        }, "DeepLinkListener")
+        }
 
         thread.isDaemon = true
         thread.start()
     }
 
-    private fun resolveExePath() = System.getProperty("jpackage.app-path") ?: try {
-        ProcessHandle.current().info().command().orElse(null)
-    } catch (_: Exception) {
-        null
+    private fun runCommand(command: List<String>, environment: Map<String, String> = emptyMap()) {
+        val process: Process
+
+        try {
+            val pb = ProcessBuilder(command)
+                .redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+
+            if (environment.isNotEmpty()) {
+                pb.environment().putAll(environment)
+            }
+
+            process = pb.start()
+        } catch (_: Exception) {
+            return
+        }
+
+        try {
+            process.waitFor()
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            process.destroyForcibly()
+        }
     }
 
-    private fun runCommand(vararg cmd: String) = try {
-        val process = ProcessBuilder(*cmd)
-            .redirectErrorStream(true)
-            .start()
-        val output = process.inputStream.bufferedReader().readText()
-        process.waitFor()
-        output
-    } catch (_: Exception) {
-        null
+    private fun resolveAppPath(): String? {
+        val appPath = Platform.getPackagedAppPath() ?: return null
+        val file = File(appPath)
+        return if (file.isAbsolute && file.isFile) file.path else null
     }
+
+    private fun URI.matchesRedirect(expected: URI) =
+        scheme.equals(expected.scheme, ignoreCase = true) &&
+                rawAuthority.equals(expected.rawAuthority, ignoreCase = true) &&
+                rawPath == expected.rawPath
 }
