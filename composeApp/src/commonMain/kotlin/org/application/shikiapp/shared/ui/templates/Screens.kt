@@ -4,6 +4,7 @@ package org.application.shikiapp.shared.ui.templates
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.paging.PagingData
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
@@ -78,8 +80,17 @@ fun ErrorScreen(onRetry: () -> Unit = {}, onNavigate: (() -> Unit)? = null) =
             )
         }
 
-        Column(Modifier.align(Alignment.Center), Arrangement.Center, Alignment.CenterHorizontally) {
+        Column(Modifier.align(Alignment.Center), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
             Text(stringResource(Res.string.text_error_loading))
-            Button(onRetry) { Text(stringResource(Res.string.text_try_again)) }
+            Text(
+                style = MaterialTheme.typography.labelLargeEmphasized,
+                text = stringResource(Res.string.text_try_again),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.clickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClick = onRetry
+                )
+            )
         }
     }
