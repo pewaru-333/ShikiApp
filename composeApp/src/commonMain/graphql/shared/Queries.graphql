@@ -12,7 +12,7 @@ query AnimeList(
     $studio: String,
     # $franchise: String,
     # $censored: Boolean,
-    # $mylist: MylistString,
+    $mylist: MylistString,
     $search: String
 ) {
     animes(
@@ -28,6 +28,7 @@ query AnimeList(
         genre: $genre,
         censored: false,
         studio: $studio,
+        mylist: $mylist,
         search: $search
     ) {
         ...AnimeContent
@@ -121,7 +122,7 @@ query MangaList(
     $publisher: String,
     # $franchise: String,
     # $censored: Boolean,
-    # $mylist: MylistString,
+    $mylist: MylistString,
     $search: String
 ) {
     mangas(
@@ -135,6 +136,7 @@ query MangaList(
         genre: $genre,
         publisher: $publisher,
         censored: false,
+        mylist: $mylist,
         search: $search
     ) {
         ...MangaContent
