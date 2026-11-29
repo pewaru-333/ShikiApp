@@ -36,6 +36,7 @@ import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import coil3.compose.SubcomposeAsyncImageScope
 import kotlinx.coroutines.launch
+import net.engawapg.lib.zoomable.ScrollGesturePropagation
 import net.engawapg.lib.zoomable.ZoomState
 import net.engawapg.lib.zoomable.rememberZoomState
 import net.engawapg.lib.zoomable.zoomable
@@ -64,11 +65,12 @@ fun ZoomableAsyncImage(
     colorFilter: ColorFilter? = null,
     filterQuality: FilterQuality = DefaultFilterQuality,
     clipToBounds: Boolean = true,
+    scrollGesturePropagation: ScrollGesturePropagation = ScrollGesturePropagation.ContentEdge,
 ) {
     AsyncImage(
         model = model,
         contentDescription = null,
-        modifier = modifier.zoomable(state),
+        modifier = modifier.zoomable(state, scrollGesturePropagation = scrollGesturePropagation),
         placeholder = placeholder,
         fallback = fallback,
         onLoading = onLoading,
@@ -213,20 +215,23 @@ fun DialogImages(
     val focusRequester = remember(::FocusRequester)
 
     fun download(index: Int) {
+        if (isDownloading) return
+        val image = cachedImages.getOrNull(index) ?: return
+
         if (permissionState.isGranted) {
-            if (isDownloading) return
-
+            isDownloading = true
             scope.launch {
-                isDownloading = true
-                val currentImage = cachedImages[index]
-                val isDownloaded = dataManager.downloadImage(currentImage)
-
-                toast.onShow(
-                    resource = if (isDownloaded) Res.string.text_saved
-                    else Res.string.text_error_loading
-                )
-                isDownloading = false
+                try {
+                    val isSaved = dataManager.downloadImage(image)
+                    toast.onShow(
+                        resource = if (isSaved) Res.string.text_saved
+                        else Res.string.text_error_loading
+                    )
+                } finally {
+                    isDownloading = false
+                }
             }
+            return
         } else {
             permissionState.launchRequest()
         }
@@ -250,12 +255,23 @@ fun DialogImages(
                     animationSpec = tween(200)
                 )
             ) {
+                val pagerState = rememberPagerState(
+                    initialPage = cachedIndex.coerceIn(cachedImages.indices),
+                    pageCount = cachedImages::size
+                )
+
+                LaunchedEffect(pagerState, isVisible, cachedIndex) {
+                    if (isVisible && cachedImages.isNotEmpty()) {
+                        val page = cachedIndex.coerceIn(cachedImages.indices)
+                        if (pagerState.currentPage != page) {
+                            pagerState.scrollToPage(page)
+                        }
+                    }
+                }
+
                 LaunchedEffect(Unit) {
                     focusRequester.requestFocus()
                 }
-
-                val imageStates = cachedImages.map { rememberZoomState() }
-                val pagerState = rememberPagerState(initialPage = cachedIndex, pageCount = cachedImages::size)
 
                 Scaffold(
                     modifier = Modifier
@@ -333,17 +349,18 @@ fun DialogImages(
                     HorizontalPager(
                         state = pagerState,
                         pageSpacing = 16.dp,
-                        userScrollEnabled = imageStates[pagerState.currentPage].scale == 1f,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(paddingValues)
                     ) { page ->
+                        val image = cachedImages.getOrNull(page) ?: return@HorizontalPager
+
                         Box(Modifier.fillMaxSize(), Alignment.Center) {
                             ZoomableAsyncImage(
-                                model = cachedImages[page],
-                                state = imageStates[page],
+                                model = image,
                                 modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit
+                                contentScale = ContentScale.Fit,
+                                scrollGesturePropagation = ScrollGesturePropagation.NotZoomed
                             )
                         }
                     }
