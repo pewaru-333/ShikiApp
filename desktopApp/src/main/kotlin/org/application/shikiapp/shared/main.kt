@@ -16,6 +16,7 @@ import coil3.compose.setSingletonImageLoaderFactory
 import okio.FileSystem
 import org.application.shikiapp.shared.di.AppModule
 import org.application.shikiapp.shared.di.Module
+import org.application.shikiapp.shared.platform.Windows
 import org.application.shikiapp.shared.utils.navigation.DesktopDeepLink
 import org.application.shikiapp.shared.utils.navigation.ExternalUriHandler
 import org.application.shikiapp.shared.utils.sharedImageLoader
@@ -23,18 +24,19 @@ import org.application.shikiapp.shared.utils.ui.LocalAuthWebView
 import org.application.shikiapp.shared.utils.ui.LocalWindowManager
 import org.application.shikiapp.shared.utils.ui.rememberWindowManager
 import org.jetbrains.compose.resources.stringResource
+import java.awt.EventQueue
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
+    val services = ProductServices.create()
     val loginDeepLink = args.firstOrNull()
-    if (loginDeepLink != null && DesktopDeepLink.tryForwardToRunningInstance(loginDeepLink)) {
+    if (loginDeepLink != null && DesktopDeepLink.tryForwardToRunningInstance(loginDeepLink, services.config.redirectUri)) {
         exitProcess(0)
     }
 
-    DesktopDeepLink.registerUriSchemeIfNeeded(ProductServices.userAgent)
-
-    val services = ProductServices.create()
+    DesktopDeepLink.registerUriSchemeIfNeeded(services)
     AppModule.init(Module(services))
+    Windows.installCodecAV1()
 
     application {
         val appIcon = rememberVectorPainter(ProductServices.appIcon)
@@ -57,7 +59,7 @@ fun main(args: Array<String>) {
                 val windowManager = rememberWindowManager(windowState)
 
                 CompositionLocalProvider(
-                    content = { App() },
+                    content = ::App,
                     values = arrayOf(
                         LocalWindowManager provides windowManager,
                         LocalAuthWebView provides ProductServices.authWebView
@@ -71,11 +73,13 @@ fun main(args: Array<String>) {
                 }
 
                 LaunchedEffect(Unit) {
-                    DesktopDeepLink.startInstanceListener { uri ->
-                        windowState.requestMinimized(false)
-                        window.toFront()
+                    DesktopDeepLink.startInstanceListener(services.config.redirectUri) { uri ->
+                        EventQueue.invokeLater {
+                            windowState.requestMinimized(false)
+                            window.toFront()
 
-                        ExternalUriHandler.onNewUri(uri)
+                            ExternalUriHandler.onNewUri(uri)
+                        }
                     }
                 }
             }
