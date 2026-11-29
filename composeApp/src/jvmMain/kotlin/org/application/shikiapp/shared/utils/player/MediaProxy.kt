@@ -17,20 +17,25 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
-internal class MediaProxy(url: String, private val headers: Map<String, String>) : AutoCloseable {
-    private val source = URI.create(url).also {
-        require(it.scheme == URLProtocol.HTTPS.name || it.scheme == URLProtocol.HTTP.name)
-    }
+internal class MediaProxy(url: String, headers: Map<String, String>) : AutoCloseable {
     private val sequence = AtomicInteger()
-    private val prefix = "/${UUID.randomUUID()}/"
     private val resources = ConcurrentHashMap<String, URI>()
     private val paths = ConcurrentHashMap<URI, String>()
     private val executor = Executors.newVirtualThreadPerTaskExecutor()
+    private val source = URI.create(url).also {
+        require(it.scheme == URLProtocol.HTTPS.name || it.scheme == URLProtocol.HTTP.name)
+    }
+    private val requestHeaders = headers.mapNotNull { (name, value) ->
+        val normalizedName = name.lowercase()
+        if (normalizedName in excludedHeaders) null
+        else RequestHeader(name, value, normalizedName in credentialHeaders)
+    }
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val client = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(10))
         .followRedirects(HttpClient.Redirect.NEVER)
         .build()
+    private val prefix = "/${UUID.randomUUID()}/"
 
     val url = "${URLProtocol.HTTP.name}://127.0.0.1:${server.address.port}${register(source)}"
 
@@ -41,40 +46,45 @@ internal class MediaProxy(url: String, private val headers: Map<String, String>)
     }
 
     private fun register(uri: URI): String {
-        require(uri.scheme == URLProtocol.HTTPS.name || uri.scheme == URLProtocol.HTTP.name)
+        require(uri.host != null && (uri.scheme == URLProtocol.HTTPS.name || uri.scheme == URLProtocol.HTTP.name))
 
-        return paths.computeIfAbsent(uri) {
+        return paths.computeIfAbsent(uri) { target ->
+            val path = target.path
             val extension = when {
-                it.path.endsWith(".m3u8", true) -> ".m3u8"
-                it.path.endsWith(".mp4", true) -> ".mp4"
+                path.endsWith(".m3u8", ignoreCase = true) -> ".m3u8"
+                path.endsWith(".mp4", ignoreCase = true) -> ".mp4"
                 else -> BLANK
             }
 
             val key = "${sequence.getAndIncrement()}$extension"
-            resources[key] = it
+            resources[key] = target
             "$prefix$key"
         }
     }
 
     private fun serve(exchange: HttpExchange) {
         try {
-            if (exchange.requestMethod != HttpMethod.Get.value && exchange.requestMethod != HttpMethod.Head.value) {
+            val method = exchange.requestMethod
+            val isHead = method == HttpMethod.Head.value
+            if (method != HttpMethod.Get.value && !isHead) {
                 exchange.sendResponseHeaders(HttpStatusCode.MethodNotAllowed.value, -1)
                 return
             }
 
-            var uri: URI = resources[exchange.requestURI.path.removePrefix(prefix)] ?: run {
+            val resource = resources[exchange.requestURI.path.removePrefix(prefix)] ?: run {
                 exchange.sendResponseHeaders(HttpStatusCode.NotFound.value, -1)
                 return
             }
 
-            repeat(6) {
+            var uri = resource
+            var redirects = 0
+            while (true) {
                 val request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20))
-                headers.forEach { (name, value) ->
-                    if (
-                        name.lowercase() !in excludedHeaders &&
-                        (name.lowercase() !in credentialHeaders || sameOrigin(uri))
-                    ) request.header(name, value)
+                val forwardCredentials = sameOrigin(uri)
+                for ((name, value, requiresSameOrigin) in requestHeaders) {
+                    if (!requiresSameOrigin || forwardCredentials) {
+                        request.header(name, value)
+                    }
                 }
 
                 request.header(HttpHeaders.AcceptEncoding, AcceptEncoding.Identity.acceptEncoding)
@@ -82,7 +92,7 @@ internal class MediaProxy(url: String, private val headers: Map<String, String>)
                     request.header(HttpHeaders.Range, it)
                 }
 
-                if (exchange.requestMethod == HttpMethod.Head.value) {
+                if (isHead) {
                     request.method(HttpMethod.Head.value, HttpRequest.BodyPublishers.noBody())
                 }
 
@@ -90,55 +100,65 @@ internal class MediaProxy(url: String, private val headers: Map<String, String>)
                 response.body().use { input ->
                     val status = response.statusCode()
                     if (status in redirectStatuses) {
+                        check(redirects < maxRedirects)
                         val location = response.headers()
                             .firstValue(HttpHeaders.Location)
                             .orElse(null)
                             ?: throw IllegalStateException()
 
-                        val next = uri.resolve(location)
+                        val next = resolveUri(uri, location)
                         require(next.scheme == URLProtocol.HTTPS.name || next.scheme == URLProtocol.HTTP.name)
                         require(uri.scheme != URLProtocol.HTTPS.name || next.scheme == URLProtocol.HTTPS.name)
                         uri = next
-                        return@repeat
+                        redirects++
+                        return@use
                     }
 
-                    val contentType = response.headers()
-                        .firstValue(HttpHeaders.ContentType)
-                        .orElse(ContentType.Application.OctetStream.toString())
-
-                    if (exchange.requestMethod == HttpMethod.Head.value) {
+                    if (isHead) {
                         copyHeaders(exchange, response)
+                        val type = exchange.responseHeaders.getFirst(HttpHeaders.ContentType)?.substringBefore(';')?.trim()?.lowercase()
+                        if (status == HttpStatusCode.OK.value &&
+                            (resource.hasPlaylistExtension() || uri.hasPlaylistExtension() || type in playlistTypes)
+                        ) {
+                            exchange.responseHeaders.remove(HttpHeaders.ContentLength)
+                        }
                         exchange.sendResponseHeaders(status, -1)
                         return
                     }
 
                     val buffered = BufferedInputStream(input)
-                    buffered.mark(16)
-                    val beginning = buffered.readNBytes(10).toString(Charsets.UTF_8).removePrefix("\uFEFF")
-                    buffered.reset()
+                    val isPlaylist = status == HttpStatusCode.OK.value && run {
+                        buffered.mark(16)
+                        val beginning = buffered.readNBytes(10).toString(Charsets.UTF_8).removePrefix("\uFEFF")
+                        buffered.reset()
+                        beginning.startsWith("#EXTM3U")
+                    }
 
-                    if (status == HttpStatusCode.OK.value && beginning.startsWith("#EXTM3U")) {
-                        val bytes = buffered.readNBytes(4 * 1024 * 1024 + 1)
-                        require(bytes.size <= 4 * 1024 * 1024)
-
+                    if (isPlaylist) {
                         val base = uri
-                        val playlist = bytes.toString(Charsets.UTF_8)
-                            .removePrefix("\uFEFF")
+                        val playlist = buffered.bufferedReader(Charsets.UTF_8)
                             .lineSequence()
-                            .joinToString("\n") { line ->
+                            .mapIndexed { index, line -> if (index == 0) line.removePrefix("\uFEFF") else line }
+                            .joinToString(separator = "\n", postfix = "\n") { line ->
                                 when {
                                     line.isBlank() -> line
-                                    line.startsWith('#') -> uriAttribute.replace(line) { "URI=\"${register(base.resolve(it.groupValues[1]))}\"" }
-                                    else -> register(base.resolve(line.trim()))
+                                    line.startsWith('#') -> uriAttribute.replace(line) { match ->
+                                        val uri = register(resolveUri(base, match.groupValues[1]))
+                                        "URI=\"$uri\""
+                                    }
+                                    else -> register(resolveUri(base, line.trim()))
                                 }
-                            }.toByteArray(Charsets.UTF_8)
+                            }
+                            .toByteArray(Charsets.UTF_8)
 
                         exchange.responseHeaders.set(HttpHeaders.ContentType, "application/vnd.apple.mpegurl")
                         exchange.sendResponseHeaders(HttpStatusCode.OK.value, playlist.size.toLong())
                         exchange.responseBody.write(playlist)
                     } else {
                         copyHeaders(exchange, response)
-                        exchange.responseHeaders.set(HttpHeaders.ContentType, contentType)
+                        if (!exchange.responseHeaders.containsKey(HttpHeaders.ContentType)) {
+                            exchange.responseHeaders.set(HttpHeaders.ContentType, ContentType.Application.OctetStream.toString())
+                        }
 
                         val length = response.headers()
                             .firstValueAsLong(HttpHeaders.ContentLength)
@@ -152,7 +172,6 @@ internal class MediaProxy(url: String, private val headers: Map<String, String>)
                     return
                 }
             }
-            exchange.sendResponseHeaders(HttpStatusCode.BadGateway.value, -1)
         } catch (_: Exception) {
             if (exchange.responseCode == -1) {
                 runCatching { exchange.sendResponseHeaders(HttpStatusCode.BadGateway.value, -1) }
@@ -162,11 +181,20 @@ internal class MediaProxy(url: String, private val headers: Map<String, String>)
         }
     }
 
+    private fun URI.hasPlaylistExtension() = path.endsWith(".m3u8", ignoreCase = true) ||
+            path.endsWith(".m3u", ignoreCase = true)
+
+    private fun resolveUri(base: URI, reference: String): URI {
+        if (!reference.startsWith('?')) return base.resolve(reference)
+        val path = base.toASCIIString().substringBefore('#').substringBefore('?')
+        return URI.create(path + reference)
+    }
+
     private fun sameOrigin(uri: URI) = uri.scheme.equals(source.scheme, true) &&
             uri.host.equals(source.host, true) &&
-            effectivePort(uri) == effectivePort(source)
+            defaultPort(uri) == defaultPort(source)
 
-    private fun effectivePort(uri: URI) = if (uri.port >= 0) uri.port
+    private fun defaultPort(uri: URI) = if (uri.port >= 0) uri.port
     else if (uri.scheme == URLProtocol.HTTPS.name) URLProtocol.HTTPS.defaultPort
     else URLProtocol.HTTP.defaultPort
 
@@ -182,7 +210,11 @@ internal class MediaProxy(url: String, private val headers: Map<String, String>)
         client.shutdownNow()
     }
 
+    private data class RequestHeader(val name: String, val value: String, val sameOrigin: Boolean)
+
     companion object {
+        private const val maxRedirects = 5
+        private val playlistTypes = setOf("application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl")
         private val uriAttribute = Regex("URI=\"([^\"]+)\"")
         private val excludedHeaders = listOf(HttpHeaders.Host, HttpHeaders.Connection, HttpHeaders.ContentLength, HttpHeaders.Range, HttpHeaders.AcceptEncoding, HttpHeaders.ProxyAuthorization)
             .mapTo(HashSet(), String::lowercase)
