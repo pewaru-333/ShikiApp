@@ -5,7 +5,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import org.application.shikiapp.shared.models.ui.PlaylistResult
 import org.application.shikiapp.shared.models.ui.SubtitleTrack
 import org.application.shikiapp.shared.network.client.Network
@@ -56,18 +57,30 @@ class CollapsParser private constructor(client: HttpClient, override val token: 
             } ?: throw Exception()
         }
 
-        val subsList = episode.cc?.mapNotNullTo(mutableListOf()) { obj ->
-            val subName = obj["name"]?.jsonPrimitive?.content
-            val subUrl = obj["url"]?.jsonPrimitive?.content?.replace("\\/", "/")?.let {
-                if (it.startsWith("//")) "https:$it" else it
-            }
+        val subsList = episode.cc.orEmpty().mapNotNull { obj ->
+            val name = (obj["name"] as? JsonPrimitive)?.contentOrNull
+                ?.trim()
+                ?.takeIf(String::isNotEmpty)
+                ?: return@mapNotNull null
 
-            if (subUrl == null || subName == null) null
-            else SubtitleTrack(subName, subUrl)
+            val url = (obj["url"] as? JsonPrimitive)?.contentOrNull
+                ?.trim()
+                ?.replace("\\/", "/")
+                ?.takeIf(String::isNotEmpty)
+                ?: return@mapNotNull null
+
+            val normalized = if (url.startsWith("//")) "https:$url" else url
+
+            SubtitleTrack(name, normalized)
         }
 
-        val mediaList = listOfNotNull(episode.hls, episode.dasha, episode.dash).map { url ->
-            url.replace("\\/", "/").let { if (it.startsWith("//")) "https:$it" else it }
+        val mediaList = listOfNotNull(episode.dasha, episode.dash, episode.hls).mapNotNull { url ->
+            val normalized = url.trim().replace("\\/", "/")
+            when {
+                normalized.isEmpty() -> null
+                normalized.startsWith("//") -> "https:$normalized"
+                else -> normalized
+            }
         }
 
         if (mediaList.isEmpty()) throw Exception()
@@ -75,7 +88,7 @@ class CollapsParser private constructor(client: HttpClient, override val token: 
         return PlaylistResult(
             url = mediaList[0],
             fallbackUrls = mediaList.drop(1),
-            subtitles = subsList.orEmpty(),
+            subtitles = subsList,
             headers = mapOf(
                 "Origin" to parseUrl,
                 "Referer" to "$parseUrl/",

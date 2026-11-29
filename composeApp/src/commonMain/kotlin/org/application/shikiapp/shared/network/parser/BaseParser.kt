@@ -8,7 +8,7 @@ import kotlin.jvm.JvmStatic
 abstract class BaseParser(protected val client: HttpClient) {
     abstract val token: String
     abstract suspend fun searchById(id: String): Any
-    abstract suspend fun getPlaylistLink(parseUrl: String, quality: Int = 720): PlaylistResult
+    abstract suspend fun getPlaylistLink(parseUrl: String, quality: Int = 1080): PlaylistResult
 
     companion object {
         @JvmStatic

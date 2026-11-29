@@ -2,8 +2,10 @@ package org.application.shikiapp.shared.network.parser
 
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
 import io.ktor.util.flattenEntries
 import org.application.shikiapp.shared.models.ui.PlaylistResult
 import org.application.shikiapp.shared.models.ui.mappers.getQualityMap
@@ -23,7 +25,9 @@ class CvhParser private constructor(client: HttpClient, override val token: Stri
     }
 
     override suspend fun getPlaylistLink(parseUrl: String, quality: Int): PlaylistResult {
-        val request = client.get("$API_HOST/video/$parseUrl")
+        val request = client.get("$API_HOST/video/$parseUrl") {
+            header(HttpHeaders.Referrer, cypher13("uggcf://navzrtb.bet/"))
+        }
         val response = basicJson.decodeFromString<CvhVideoResponse>(request.bodyAsText())
 
         val qualityMap = response.sources.getQualityMap()
@@ -32,8 +36,8 @@ class CvhParser private constructor(client: HttpClient, override val token: Stri
         val mainUrl = if (!isAuto && qualityMap.containsKey(quality)) {
             qualityMap.getValue(quality)
         } else {
-            response.sources.hlsUrl?.takeIf { it.isNotBlank() }
-                ?: response.sources.dashUrl?.takeIf { it.isNotBlank() }
+            response.sources.dashUrl?.takeIf(String::isNotBlank)
+                ?: response.sources.hlsUrl?.takeIf(String::isNotBlank)
                 ?: qualityMap.maxByOrNull { it.key }?.value.orEmpty()
         }
 

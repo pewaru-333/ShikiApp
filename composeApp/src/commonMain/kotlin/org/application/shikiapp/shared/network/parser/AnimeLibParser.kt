@@ -50,7 +50,7 @@ class AnimeLibParser private constructor(client: HttpClient) : BaseParser(client
 
         val urls = LinkedHashSet(videoUrls(targetQuality.href))
         for (item in sortedQualities) {
-            if (item == targetQuality) continue
+            if (item == targetQuality || item.quality > targetQuality.quality) continue
             urls.addAll(videoUrls(item.href))
         }
 
