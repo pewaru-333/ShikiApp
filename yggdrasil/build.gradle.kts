@@ -44,7 +44,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(projects.networkApi)
+            api(libs.ktor.client.core)
             implementation(libs.kotlin.library)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
@@ -55,7 +55,7 @@ kotlin {
         }
 
         jvmMain.dependencies {
-            implementation(libs.jna)
+            implementation(projects.desktopPlatform)
         }
     }
 }

@@ -6,17 +6,19 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.kotlinJetbrainsJvm)
 }
-val isShikiRip = providers.gradleProperty("userAgent")
-    .orElse("ShikiApp")
-    .get() != "ShikiApp"
+
+val product = providers.gradleProperty("userAgent").getOrElse("ShikiApp")
+val isShikiRip = product == "DarkShiki"
 val appName = if (isShikiRip) "ShikiRip" else "ShikiApp"
+val productSourceDir = layout.projectDirectory.dir("src/$product")
+val isWindows = providers.systemProperty("os.name")
+    .get()
+    .startsWith("Windows", ignoreCase = true)
 
 kotlin {
-    val sourceSet = if (isShikiRip) "DarkShiki" else "ShikiApp"
-
     jvmToolchain(25)
     sourceSets.named("main") {
-        kotlin.srcDir("src/$sourceSet/kotlin")
+        kotlin.srcDir(productSourceDir.dir("kotlin"))
     }
 }
 
@@ -25,7 +27,7 @@ dependencies {
     if (isShikiRip) {
         implementation(projects.backendDark)
         implementation(projects.yggdrasil)
-        implementation(projects.authWebviewDesktop)
+        implementation(projects.desktopAuthWebview)
     } else {
         implementation(projects.backendShiki)
     }
@@ -46,7 +48,11 @@ compose.desktop {
             description = "Stage native resources for $appName by OS and architecture"
             from("files") {
                 into("common")
-                exclude("yggbridge/**", "player/**")
+                exclude("yggbridge/**", "player/**", "codecs/**")
+            }
+
+            from("files/codecs/windows") {
+                into("windows-x64/codecs")
             }
 
             listOf("windows-x64", "linux-x64").forEach { target ->
@@ -65,22 +71,15 @@ compose.desktop {
             into(appResources)
         }
 
-        tasks.matching {
-            it.name.startsWith("prepare") && it.name.endsWith("AppResources")
-        }.configureEach {
-            dependsOn(stageProductResources)
-        }
-
         tasks.withType<AbstractJPackageTask>().configureEach {
-            dependsOn(stageProductResources)
-            inputs.dir(appResources)
+            inputs.files(appResourcesDir)
                 .withPropertyName("productResources")
                 .withPathSensitivity(PathSensitivity.RELATIVE)
         }
 
         mainClass = "org.application.shikiapp.shared.MainKt"
         javaHome = javaToolchains
-            .launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) }
+            .launcherFor(java.toolchain)
             .get()
             .metadata
             .installationPath.asFile.absolutePath
@@ -89,26 +88,23 @@ compose.desktop {
             "-Xms128m",
             "-Xmx2048m",
             "-XX:+UseCompactObjectHeaders",
-            "--enable-native-access=ALL-UNNAMED",
-            "-Dfile.encoding=UTF-8"
+            "--enable-native-access=ALL-UNNAMED"
         )
 
         buildTypes.release.proguard {
-            isEnabled.set(false)
+            isEnabled = false
         }
 
         nativeDistributions {
             packageName = appName
             packageVersion = providers.gradleProperty("APP_VERSION_NAME")
-                .map { it.substringAfterLast('-') }
+                .map { it.removePrefix("alpha-").substringBefore('-') }
                 .get()
 
-            appResourcesRootDir.set(appResources)
+            appResourcesRootDir.fileProvider(stageProductResources.map(Sync::getDestinationDir))
 
-            val hostOs = System.getProperty("os.name")
-            when {
-                hostOs.startsWith("Windows", ignoreCase = true) -> targetFormats(TargetFormat.Exe)
-                hostOs.startsWith("Linux", ignoreCase = true) -> targetFormats(TargetFormat.AppImage)
+            if (isWindows) {
+                targetFormats(TargetFormat.Exe)
             }
 
             modules(
@@ -120,12 +116,7 @@ compose.desktop {
                 "jdk.unsupported"
             )
 
-            if (isShikiRip) {
-                modules("jdk.jsobject", "jdk.xml.dom", "jdk.unsupported.desktop")
-            }
-
-            val sourceSet = if (isShikiRip) "DarkShiki" else "ShikiApp"
-            val icons = layout.projectDirectory.dir("src/$sourceSet/packaging/icons")
+            val icons = productSourceDir.dir("packaging/icons")
 
             windows {
                 iconFile.set(icons.file("icon.ico"))
@@ -136,21 +127,22 @@ compose.desktop {
             }
         }
 
-        tasks.register<Zip>("packageZipDistributable") {
-            group = "compose desktop"
-            description = "Create .zip archive for $appName"
+        if (isWindows) {
+            tasks.register<Zip>("packageZipDistributable") {
+                group = "compose desktop"
+                description = "Create Windows portable ZIP for $appName"
 
-            dependsOn("createReleaseDistributable")
+                val releaseImage = tasks.named<AbstractJPackageTask>("createReleaseDistributable").flatMap { it.destinationDir.dir(appName) }
+                from(releaseImage) {
+                    into(appName)
+                }
 
-            from(layout.buildDirectory.dir("compose/binaries/main-release/app/$appName")) {
-                into(appName)
-            }
+                destinationDirectory.set(layout.buildDirectory.dir("distributions"))
+                archiveFileName.set("$appName-windows-portable.zip")
 
-            destinationDirectory.set(layout.buildDirectory.dir("distributions"))
-            archiveFileName.set("$appName-windows-portable.zip")
-
-            doLast {
-                println("Archive is ready at: ${destinationDirectory.get()}/${archiveFileName.get()}")
+                doLast {
+                    println("Archive is ready at: ${archiveFile.get().asFile}")
+                }
             }
         }
     }

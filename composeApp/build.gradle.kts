@@ -86,7 +86,6 @@ kotlin {
                 implementation(libs.androidx.paging.compose)
 
                 // Network
-                api(projects.networkApi)
                 api(libs.ktor.client.engines.defaults)
                 api(libs.apollo.api)
                 implementation(libs.bundles.ktor)
@@ -113,15 +112,10 @@ kotlin {
 
         jvmMain {
             dependencies {
+                implementation(projects.desktopPlatform)
                 implementation(compose.desktop.currentOs)
 
                 implementation(libs.kotlinx.coroutines.swing)
-
-                // Internalization
-                implementation(libs.icu4j)
-
-                // Video player (jna bridge)
-                implementation(libs.jna)
             }
         }
     }

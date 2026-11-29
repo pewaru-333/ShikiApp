@@ -36,11 +36,11 @@ include(":androidApp")
 include(":desktopApp")
 include(":iosApp")
 
-include(":network-api")
 include(":backend-shiki")
 include(":backend-dark")
 
 include(":yggdrasil")
 include(":yggdrasil:android-bridge")
 
-include(":auth-webview-desktop")
+include(":desktop-auth-webview")
+include(":desktop-platform")
