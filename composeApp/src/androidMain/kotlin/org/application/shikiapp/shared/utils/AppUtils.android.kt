@@ -1,6 +1,5 @@
 package org.application.shikiapp.shared.utils
 
-import android.Manifest
 import android.app.LocaleManager
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -25,30 +24,38 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.fleeksoft.ksoup.Ksoup
 import kotlinx.coroutines.launch
 import org.application.shikiapp.shared.utils.data.DataManagerAndroid
 import org.application.shikiapp.shared.utils.data.IDataManager
 import org.application.shikiapp.shared.utils.enums.ScreenOrientation
 import org.application.shikiapp.shared.utils.extensions.showToast
 import org.application.shikiapp.shared.utils.permissions.PermissionState
+import org.application.shikiapp.shared.utils.permissions.PermissionType
 import org.application.shikiapp.shared.utils.permissions.rememberPermissionState
-import org.application.shikiapp.shared.utils.ui.Formatter
+import org.application.shikiapp.shared.utils.ui.HtmlParser
 import org.application.shikiapp.shared.utils.ui.IToast
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import java.util.Locale
 
 actual fun fromHtml(text: String?) =
-    if (text == null) androidx.compose.ui.text.AnnotatedString(BLANK)
+    if (text.isNullOrBlank()) androidx.compose.ui.text.AnnotatedString(BLANK)
     else AnnotatedString.fromHtml(
-        htmlString = Formatter.localizeNames(text),
         linkStyles = TextLinkStyles(
             style = SpanStyle(
-                color = androidx.compose.ui.graphics.Color(0xFF33BBFF),
+                color = androidx.compose.ui.graphics.Color(0xFF2674D9),
                 textDecoration = TextDecoration.Underline,
                 platformStyle = PlatformSpanStyle.Default
             )
-        )
+        ),
+        htmlString = if ("name-en" in text && "name-ru" in text) {
+            val body = Ksoup.parse(text).body()
+            HtmlParser.localizeNameSpans(body)
+            body.html()
+        } else {
+            text
+        }
     )
 
 @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
@@ -85,10 +92,10 @@ actual object AppLocale {
 
 @Composable
 actual fun rememberDataManager(): Pair<IDataManager, PermissionState> {
-    val context = LocalContext.current
-    val permissionState = rememberPermissionState(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+    val resolver = LocalContext.current.applicationContext.contentResolver
+    val permissionState = rememberPermissionState(PermissionType.GALLERY)
 
-    val dataManager = remember { DataManagerAndroid(context) }
+    val dataManager = remember(resolver) { DataManagerAndroid(resolver) }
 
     return Pair(dataManager, permissionState)
 }
