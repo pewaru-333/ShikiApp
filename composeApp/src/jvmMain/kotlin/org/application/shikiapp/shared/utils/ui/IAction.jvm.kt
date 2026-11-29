@@ -2,27 +2,34 @@ package org.application.shikiapp.shared.utils.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import org.application.shikiapp.shared.platform.Platform
 import java.awt.Desktop
 import java.net.URI
 
 private class DesktopLinkHandler : IAction {
     override fun onOpenLink(url: String) {
-        if (Desktop.isDesktopSupported()) {
-            val desktop = Desktop.getDesktop()
+        try {
+            val uri = URI(url)
+            if (!uri.isAbsolute) return
 
-            if (desktop.isSupported(Desktop.Action.BROWSE)) {
-                try {
-                    desktop.browse(URI(url))
-                } catch (_: Exception) {
-
+            try {
+                if (Desktop.isDesktopSupported()) {
+                    val desktop = Desktop.getDesktop()
+                    if (desktop.isSupported(Desktop.Action.BROWSE)) {
+                        desktop.browse(uri)
+                        return
+                    }
                 }
-            } else {
-                try {
-                    Runtime.getRuntime().exec(arrayOf("xdg-open $url"))
-                } catch (_: Exception) {
-
-                }
+            } catch (_: Exception) {
             }
+
+            if (Platform.isLinux()) {
+                ProcessBuilder("xdg-open", uri.toASCIIString())
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start()
+            }
+        } catch (_: Exception) {
         }
     }
 }
