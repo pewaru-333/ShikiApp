@@ -12,10 +12,11 @@ import com.fleeksoft.ksoup.nodes.Element
 import com.fleeksoft.ksoup.nodes.Node
 import com.fleeksoft.ksoup.nodes.TextNode
 import kotlinx.coroutines.launch
-import org.application.shikiapp.shared.utils.data.DataManagerIos
+import org.application.shikiapp.shared.utils.data.DataManagerApple
 import org.application.shikiapp.shared.utils.data.IDataManager
 import org.application.shikiapp.shared.utils.enums.ScreenOrientation
 import org.application.shikiapp.shared.utils.permissions.PermissionState
+import org.application.shikiapp.shared.utils.permissions.PermissionType
 import org.application.shikiapp.shared.utils.permissions.rememberPermissionState
 import org.application.shikiapp.shared.utils.ui.HtmlParser
 import org.application.shikiapp.shared.utils.ui.IToast
@@ -105,8 +106,8 @@ actual object AppLocale {
 
 @Composable
 actual fun rememberDataManager(): Pair<IDataManager, PermissionState> {
-    val permissionState = rememberPermissionState("gallery")
-    val dataManager = remember { DataManagerIos() }
+    val permissionState = rememberPermissionState(PermissionType.GALLERY)
+    val dataManager = remember(::DataManagerApple)
 
     return Pair(dataManager, permissionState)
 }

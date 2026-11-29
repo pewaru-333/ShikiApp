@@ -1,67 +1,35 @@
 package org.application.shikiapp.shared.utils.extensions
 
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.number
+import kotlinx.datetime.*
 import org.application.shikiapp.shared.utils.AppLocale
 import org.application.shikiapp.shared.utils.enums.DateStyle
 import platform.Foundation.*
 
-actual fun LocalDate.format(pattern: String): String {
-    val formatter = NSDateFormatter().apply {
-        dateFormat = pattern
-        locale = NSLocale(AppLocale.getLocale())
-    }
+actual fun LocalDate.format(pattern: String) = atTime(0, 0).formatDate(this::toString) { dateFormat = pattern }
 
-    val components = NSDateComponents().apply {
-        year = this@format.year.toLong()
-        month = this@format.month.number.toLong()
-        day = this@format.day.toLong()
+actual fun LocalDate.format(style: DateStyle) = atTime(0, 0).formatDate(this::toString) {
+    dateStyle = when (style) {
+        DateStyle.SHORT -> NSDateFormatterShortStyle
+        DateStyle.MEDIUM -> NSDateFormatterMediumStyle
+        DateStyle.LONG -> NSDateFormatterLongStyle
+        DateStyle.FULL -> NSDateFormatterFullStyle
     }
-
-    return NSCalendar.currentCalendar.dateFromComponents(components)
-        ?.let { formatter.stringFromDate(it) }
-        ?: toString()
 }
 
-actual fun LocalDate.format(style: DateStyle): String {
-    val formatter = NSDateFormatter().apply {
-        locale = NSLocale(AppLocale.getLocale())
-        dateStyle = when (style) {
-            DateStyle.SHORT -> NSDateFormatterShortStyle
-            DateStyle.MEDIUM -> NSDateFormatterMediumStyle
-            DateStyle.LONG -> NSDateFormatterLongStyle
-            DateStyle.FULL -> NSDateFormatterFullStyle
-        }
+actual fun LocalDateTime.format(pattern: String) = formatDate(this::toString) { dateFormat = pattern }
+
+private inline fun LocalDateTime.formatDate(fallback: () -> String, configure: NSDateFormatter.() -> Unit): String {
+    val date = try {
+        toInstant(TimeZone.UTC).toNSDate()
+    } catch (_: IllegalArgumentException) {
+        return fallback()
     }
 
-    val components = NSDateComponents().apply {
-        year = this@format.year.toLong()
-        month = this@format.month.number.toLong()
-        day = this@format.day.toLong()
-    }
+    val formatter = NSDateFormatter()
+    formatter.locale = NSLocale(AppLocale.getLocale())
+    formatter.calendar = NSCalendar(calendarIdentifier = NSCalendarIdentifierGregorian)
+    formatter.timeZone = NSTimeZone.timeZoneForSecondsFromGMT(0)
+    formatter.configure()
 
-    return NSCalendar.currentCalendar.dateFromComponents(components)
-        ?.let { formatter.stringFromDate(it) }
-        ?: toString()
-}
-
-actual fun LocalDateTime.format(pattern: String): String {
-    val formatter = NSDateFormatter().apply {
-        locale = NSLocale(AppLocale.getLocale())
-        dateFormat = pattern
-    }
-
-    val components = NSDateComponents().apply {
-        year = this@format.year.toLong()
-        month = this@format.month.number.toLong()
-        day = this@format.day.toLong()
-        hour = this@format.hour.toLong()
-        minute = this@format.minute.toLong()
-        second = this@format.second.toLong()
-    }
-
-    return NSCalendar.currentCalendar.dateFromComponents(components)
-        ?.let { formatter.stringFromDate(it) }
-        ?: toString()
+    return formatter.stringFromDate(date)
 }

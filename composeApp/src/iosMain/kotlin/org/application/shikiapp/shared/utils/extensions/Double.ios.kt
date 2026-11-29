@@ -5,11 +5,11 @@ import platform.Foundation.NSNumberFormatter
 import platform.Foundation.NSNumberFormatterDecimalStyle
 
 actual fun Double.format(fractionDigits: Int): String {
-    val formatter = NSNumberFormatter().apply {
-        numberStyle = NSNumberFormatterDecimalStyle
-        minimumFractionDigits = fractionDigits.toULong()
-        maximumFractionDigits = fractionDigits.toULong()
-    }
+    val digits = fractionDigits.coerceAtLeast(0).toULong()
+    val formatter = NSNumberFormatter()
+    formatter.numberStyle = NSNumberFormatterDecimalStyle
+    formatter.minimumFractionDigits = digits
+    formatter.maximumFractionDigits = digits
 
     return formatter.stringFromNumber(NSNumber(this)) ?: toString()
 }

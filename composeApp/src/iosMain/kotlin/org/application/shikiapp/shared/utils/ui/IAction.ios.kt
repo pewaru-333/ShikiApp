@@ -1,17 +1,20 @@
 package org.application.shikiapp.shared.utils.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import platform.Foundation.NSURL
 import platform.UIKit.UIApplication
 
-private class IosLinkHandler : IAction {
-    override fun onOpenLink(url: String) = UIApplication.sharedApplication.openURL(
-        url = NSURL(string = url),
-        options = emptyMap<Any?, Any>(),
-        completionHandler = null
-    )
+private object AppleLinkHandler : IAction {
+    override fun onOpenLink(url: String) {
+        val nativeUrl = NSURL.URLWithString(url) ?: return
+
+        UIApplication.sharedApplication.openURL(
+            url = nativeUrl,
+            options = emptyMap<Any?, Any>(),
+            completionHandler = null
+        )
+    }
 }
 
 @Composable
-actual fun rememberLinkHandler(): IAction = remember(::IosLinkHandler)
+actual fun rememberLinkHandler(): IAction = AppleLinkHandler
