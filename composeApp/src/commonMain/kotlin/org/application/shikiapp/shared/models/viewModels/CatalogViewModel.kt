@@ -76,6 +76,18 @@ class CatalogViewModel(saved: SavedStateHandle) : ViewModel() {
     private val _flowCache = mutableMapOf<CatalogItem, Flow<PagingData<BasicContent>>>()
     private val _genresCache = HashMap<LinkedType, List<Genres>>()
 
+    val isLoggedIn = Preferences.isLoggedInFlow
+        .onEach { loggedIn ->
+            if (!loggedIn) {
+                _filters.update { filters ->
+                    filters.mapValues { (_, state) ->
+                        state.copy(myList = emptySet())
+                    }
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, Preferences.token != null)
+
     val filters = _filters.asStateFlow()
     val list = _state
         .map { it.menu }
@@ -188,7 +200,8 @@ class CatalogViewModel(saved: SavedStateHandle) : ViewModel() {
             rating = query.rating.commaJoin(),
             genre = query.genres.commaJoin(),
             studio = query.studio,
-            search = query.title
+            search = query.title,
+            myList = query.myList.commaJoin().ifEmpty { null }
         )
 
         CatalogItem.MANGA -> GraphQL.getMangaList(
@@ -201,7 +214,8 @@ class CatalogViewModel(saved: SavedStateHandle) : ViewModel() {
             score = Formatter.setScore(query.status, query.score),
             genre = query.genres.commaJoin(),
             publisher = query.publisher,
-            search = query.title
+            search = query.title,
+            myList = query.myList.commaJoin().ifEmpty { null }
         )
 
         CatalogItem.RANOBE -> GraphQL.getMangaList(
@@ -220,7 +234,8 @@ class CatalogViewModel(saved: SavedStateHandle) : ViewModel() {
             score = Formatter.setScore(query.status, query.score),
             genre = query.genres.commaJoin(),
             publisher = query.publisher,
-            search = query.title
+            search = query.title,
+            myList = query.myList.commaJoin().ifEmpty { null }
         )
 
         CatalogItem.CHARACTERS -> GraphQL.getCharacters(
@@ -340,7 +355,9 @@ class CatalogViewModel(saved: SavedStateHandle) : ViewModel() {
             is FilterEvent.SetPublisher -> updateFilters { it.copy(publisher = event.publisher) }
             is FilterEvent.SetFranchise -> {}
             is FilterEvent.SetCensored -> {}
-            is FilterEvent.SetMyList -> {}
+            is FilterEvent.SetMyList -> if (isLoggedIn.value) {
+                updateFilters { it.copy(myList = it.myList.toggleFilter(event.myList)) }
+            }
             is FilterEvent.SetRole -> updateFilters {
                 it.copy(roles = it.roles.toggle(event.item))
             }

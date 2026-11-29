@@ -93,6 +93,7 @@ fun CatalogScreen(onNavigate: (Screen) -> Unit) {
     val model = viewModel(::CatalogViewModel)
     val state by model.state.collectAsStateWithLifecycle()
     val filterStates by model.filters.collectAsStateWithLifecycle()
+    val isLoggedIn by model.isLoggedIn.collectAsStateWithLifecycle()
     val filters = filterStates.getValue(state.menu)
     val genres by model.genres.collectAsStateWithLifecycle()
 
@@ -226,6 +227,7 @@ fun CatalogScreen(onNavigate: (Screen) -> Unit) {
         state = state,
         filters = filters,
         isVisible = state.isFiltersVisible,
+        isLoggedIn = isLoggedIn,
         type = state.menu.linkedType,
         genres = genres,
         onExpandedChange = model::toggleExpandedFilter,
@@ -249,6 +251,7 @@ private fun DialogFilters(
     state: CatalogState,
     filters: FiltersState,
     isVisible: Boolean,
+    isLoggedIn: Boolean,
     genres: List<Genres>,
     type: LinkedType?,
     onExpandedChange: (ExpandedFilters) -> Unit,
@@ -274,6 +277,29 @@ private fun DialogFilters(
                     order = filters.order,
                     onClick = { onFilterEvent(FilterEvent.SetOrder(it)) }
                 )
+            }
+            if (isLoggedIn && type != null) {
+                item {
+                    AnimatedColumn(
+                        label = Res.string.text_my_list,
+                        isExpanded = ExpandedFilters.MyList in state.expandedFilters,
+                        onExpandedChange = { onExpandedChange(ExpandedFilters.MyList) },
+                        content = {
+                            FlexBoxRow(
+                                entries = WatchStatus.entries,
+                                selected = filters.myList,
+                                onClick = { onFilterEvent(FilterEvent.SetMyList(it)) },
+                                getValue = { it.name.lowercase() },
+                                getLabel = {
+                                    ResourceText.StringResource(
+                                        resourceId = if (type == LinkedType.ANIME) it.titleAnime
+                                        else it.titleManga ?: it.titleAnime
+                                    )
+                                }
+                            )
+                        }
+                    )
+                }
             }
             item {
                 val filteredStatuses = remember(type) {

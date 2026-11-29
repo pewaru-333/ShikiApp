@@ -21,13 +21,14 @@ data class FiltersState(
     val publisher: String? = null,
     val franchise: String? = null,
     val censored: Boolean? = null,
-    val myList: String? = null,
+    val myList: Set<String> = emptySet(),
     val roles: Set<PeopleFilterItem> = emptySet(),
     val title: String = BLANK
 ) {
     val activeFilters: Boolean
         get() = kind.isNotEmpty() ||
                 status.isNotEmpty() ||
+                myList.isNotEmpty() ||
                 seasonSet.isNotEmpty() ||
                 score > 1f ||
                 duration.isNotEmpty() ||

@@ -22,6 +22,7 @@ sealed interface DialogFilters {
 
 sealed interface ExpandedFilters {
     data object Status : ExpandedFilters
+    data object MyList : ExpandedFilters
     data object Kind : ExpandedFilters
     data object Season : ExpandedFilters
     data object Score : ExpandedFilters
