@@ -325,7 +325,7 @@ private fun Voices(
             }
 
         LazyColumn(Modifier.fillMaxSize(), listState) {
-            items(voices, VideoVoice::id) { item ->
+            items(voices) { item ->
                 ListItem(
                     onClick = { onSelectVoice(item.id) },
                     trailingContent = { VectorIcon(Icons.KeyboardArrowRight) },
@@ -722,7 +722,7 @@ private fun BoxScope.EpisodeList(
 
                     FilterChip(
                         selected = isCurrent,
-                        onClick = { onSelect(episode.number) },
+                        onClick = { if (!isCurrent) onSelect(episode.number) },
                         interactionSource = interactionSource,
                         modifier = if (index == currentIndex) Modifier.focusRequester(focusRequester) else Modifier,
                         label = {
