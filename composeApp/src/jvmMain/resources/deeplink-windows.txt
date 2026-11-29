@@ -1,0 +1,36 @@
+$ErrorActionPreference = 'Stop'
+$user = [Microsoft.Win32.Registry]::CurrentUser
+$exe = $env:SHIKI_EXE
+$owner = $env:SHIKI_OWNER
+$command = '"' + $exe + '" "%1"'
+$icon = '"' + $exe + '",1'
+foreach ($scheme in ($env:SHIKI_SCHEMES -split ',')) {
+    $path = 'Software\Classes\' + $scheme
+    $choice = $user.OpenSubKey('Software\Microsoft\Windows\Shell\Associations\UrlAssociations\' + $scheme + '\UserChoice')
+    if ($choice -and $choice.GetValue('ProgId') -and $choice.GetValue('ProgId') -ine $scheme) { continue }
+    $key = $user.OpenSubKey($path)
+    if ($key) {
+        $oldOwner = $key.GetValue('DesktopDeepLinkOwner')
+        $caption = $key.GetValue('')
+        $oldCommand = $key.OpenSubKey('shell\open\command')
+        $oldIcon = $key.OpenSubKey('DefaultIcon')
+        $target = if ($oldCommand) { $oldCommand.GetValue('') }
+        $image = if ($oldIcon) { $oldIcon.GetValue('') }
+        $legacy = if ($target) { $target -replace ' "%1"$', '' } else { $image -replace ',1$', '' }
+        if ($oldOwner -notin @('ShikiApp', 'ShikiRip')) {
+            if ($legacy -notmatch '^"[^"]+\\(ShikiApp|ShikiRip)\.exe"$' -or $caption -cne ('URL:' + $Matches[1])) { continue }
+            $oldOwner = $Matches[1]
+        }
+        if ($scheme -eq 'ru.libapp.oauth' -and $oldOwner -cne $owner -and
+            $target -match '^"([^"]+)" "%1"$' -and [IO.File]::Exists($Matches[1])) { continue }
+        if ($target -ceq $command -and $image -ceq $icon -and $caption -ceq ('URL:' + $owner) -and
+            $key.GetValue('URL Protocol', $null) -ceq '' -and $key.GetValueKind('URL Protocol') -eq 'String') { continue }
+    } elseif ([Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey($scheme)) { continue }
+
+    $key = $user.CreateSubKey($path)
+    $key.SetValue('', 'URL:' + $owner, 'String')
+    $key.SetValue('DesktopDeepLinkOwner', $owner, 'String')
+    $key.SetValue('URL Protocol', '', 'String')
+    $key.CreateSubKey('DefaultIcon').SetValue('', $icon, 'String')
+    $key.CreateSubKey('shell\open\command').SetValue('', $command, 'String')
+}
