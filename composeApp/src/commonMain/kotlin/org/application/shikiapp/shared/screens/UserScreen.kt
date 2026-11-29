@@ -66,7 +66,6 @@ import org.application.shikiapp.shared.utils.extensions.toContentLarge
 import org.application.shikiapp.shared.utils.navigation.NavigationBarVisibility
 import org.application.shikiapp.shared.utils.navigation.Screen
 import org.application.shikiapp.shared.utils.rememberToastState
-import org.application.shikiapp.shared.utils.ui.CommentContent
 import org.application.shikiapp.shared.utils.ui.rememberCommentListState
 import org.application.shikiapp.shared.utils.ui.rememberWindowSize
 import org.application.shikiapp.shared.utils.viewModel
@@ -133,7 +132,7 @@ fun UserView(
         derivedStateOf { listState.firstVisibleItemIndex > 0 }
     }
 
-    var galleryInfo by remember { mutableStateOf<Pair<List<CommentContent.ImageContent>, Int>?>(null) }
+    var galleryInfo by remember { mutableStateOf(emptyList<String>() to 0) }
 
     LaunchedEffect(mailManager.dialogDeleteError) {
         mailManager.dialogDeleteError.collectLatest(toast::onShow)
@@ -193,22 +192,20 @@ fun UserView(
 
             if (user.about.isNotEmpty()) {
                 about(Res.string.text_about_me, user.about) { images, index ->
-                    galleryInfo = images to index
+                    galleryInfo = images.map { it.fullUrl ?: it.previewUrl } to index
                 }
             }
         }
     }
 
-    galleryInfo?.let { (imageContents, initialIndex) ->
-        val imageUrls = imageContents.map { it.fullUrl ?: it.previewUrl }
+    val (imageUrls, initialIndex) = galleryInfo
 
-        DialogImages(
-            images = imageUrls,
-            initialIndex = initialIndex,
-            isVisible = true,
-            onClose = { galleryInfo = null }
-        )
-    }
+    DialogImages(
+        images = imageUrls,
+        initialIndex = initialIndex,
+        isVisible = imageUrls.isNotEmpty(),
+        onClose = { galleryInfo = emptyList<String>() to 0 }
+    )
 
     LaunchedEffect(state.dialogState) {
         if (state.dialogState != null) {

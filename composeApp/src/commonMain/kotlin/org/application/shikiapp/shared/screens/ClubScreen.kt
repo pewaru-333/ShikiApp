@@ -33,7 +33,6 @@ import org.application.shikiapp.shared.ui.theme.Icons
 import org.application.shikiapp.shared.utils.extensions.toContentLarge
 import org.application.shikiapp.shared.utils.navigation.Screen
 import org.application.shikiapp.shared.utils.rememberToastState
-import org.application.shikiapp.shared.utils.ui.CommentContent
 import org.application.shikiapp.shared.utils.ui.rememberCommentListState
 import org.application.shikiapp.shared.utils.ui.rememberWindowSize
 import org.application.shikiapp.shared.utils.viewModel
@@ -90,7 +89,7 @@ private fun ClubView(
     onNavigate: (Screen) -> Unit,
     onBack: () -> Unit
 ) {
-    var galleryInfo by remember { mutableStateOf<Pair<List<CommentContent.ImageContent>, Int>?>(null) }
+    var galleryInfo by remember { mutableStateOf(emptyList<String>() to 0) }
 
     Scaffold(
         topBar = {
@@ -134,22 +133,20 @@ private fun ClubView(
                 }
 
                 about(Res.string.text_description, club.description) { images, index ->
-                    galleryInfo = images to index
+                    galleryInfo = images.map { it.fullUrl ?: it.previewUrl } to index
                 }
             }
         }
     }
 
-    galleryInfo?.let { (imageContents, initialIndex) ->
-        val imageUrls = imageContents.map { it.fullUrl ?: it.previewUrl }
+    val (imageUrls, initialIndex) = galleryInfo
 
-        DialogImages(
-            images = imageUrls,
-            initialIndex = initialIndex,
-            isVisible = true,
-            onClose = { galleryInfo = null }
-        )
-    }
+    DialogImages(
+        images = imageUrls,
+        initialIndex = initialIndex,
+        isVisible = imageUrls.isNotEmpty(),
+        onClose = { galleryInfo = emptyList<String>() to 0 }
+    )
 
     Content(
         list = content,
