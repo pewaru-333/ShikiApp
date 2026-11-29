@@ -1,29 +1,31 @@
 package org.application.shikiapp.shared.utils.ui
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.skiaCanvas
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.layout.onSizeChanged
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import org.application.shikiapp.shared.events.PlayerEvent
 import org.application.shikiapp.shared.utils.BLANK
-import org.application.shikiapp.shared.utils.player.Player
+import org.application.shikiapp.shared.utils.player.DesktopPlayer
+import org.application.shikiapp.shared.utils.player.ui.VideoFrameElement
 import org.jetbrains.skia.Image
-import org.jetbrains.skia.Rect
 import java.awt.Point
 import java.awt.Toolkit
 import java.awt.image.BufferedImage
 
 actual class VideoPlayerController : VideoPlayer() {
-    private val player = Player.create(state, ::onEvent)
-
+    private val player = DesktopPlayer()
+    internal val frames: SharedFlow<Unit>
+        field = MutableSharedFlow<Unit>(
+            extraBufferCapacity = 1,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST
+        )
     internal var isFullscreen by mutableStateOf(false)
         private set
 
@@ -40,10 +42,15 @@ actual class VideoPlayerController : VideoPlayer() {
         )
     }
 
-    actual override fun create() = Unit
+    actual override fun create() = player.create(Listener())
     actual override fun release() = player.close()
 
-    actual override fun onLoadVideo(url: String) = player.load(url)
+    actual override fun onLoadVideo(url: String) {
+        state.isVideoEnded = false
+
+        if (player.isInitialized) player.load(url)
+        else onEvent(PlayerEvent.Error)
+    }
 
     actual override fun onPlay() = player.play()
     actual override fun onPause() = player.pause()
@@ -65,9 +72,52 @@ actual class VideoPlayerController : VideoPlayer() {
     internal fun <R> withImage(block: (Image?) -> R) = player.withImage(block)
 
     internal fun resize(width: Int, height: Int) = player.resize(width, height)
+    internal fun zoom(value: Boolean) = player.zoom(value)
 
     internal fun toggleFullscreen() {
         isFullscreen = !isFullscreen
+    }
+
+    private inner class Listener : DesktopPlayer.Listener {
+        override fun options() = DesktopPlayer.Options(
+            state.headers,
+            state.subtitles,
+            state.selectedSubtitlesTrack,
+            state.audioTrackIndex ?: -1,
+            state.currentTime,
+            state.volume,
+            state.speed,
+            state.isZoomed
+        )
+
+        override fun onState(value: DesktopPlayer.State) {
+            state.isPlaying = value.playing()
+            state.isLoading = value.loading()
+            state.isVideoEnded = value.ended()
+            state.currentTime = value.position()
+            state.totalTime = value.duration()
+            state.bufferPercentage = value.buffered()
+            if (value.height() > 0) {
+                state.currentQuality = value.height()
+            }
+        }
+
+        override fun onSubtitle(name: String?) {
+            state.selectedSubtitlesTrack = name
+        }
+
+        override fun onEvent(event: PlayerEvent) {
+            if (event == PlayerEvent.Error && player.isInitialized) {
+                playNext()
+                return
+            }
+
+            this@VideoPlayerController.onEvent(event)
+        }
+
+        override fun onFrame() {
+            frames.tryEmit(Unit)
+        }
     }
 }
 
@@ -85,10 +135,10 @@ actual fun rememberVideoPlayerController(onEvent: (PlayerEvent) -> Unit): VideoP
 @Composable
 actual fun VideoPlayer(controller: VideoPlayerController, modifier: Modifier) {
     val windowManager = LocalWindowManager.current
-    val zoom by animateFloatAsState(
-        targetValue = if (controller.state.isZoomed) 1f else 0f,
-        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
-    )
+
+    LaunchedEffect(controller, controller.state.isZoomed) {
+        controller.zoom(controller.state.isZoomed)
+    }
 
     LaunchedEffect(controller.isFullscreen) {
         if (controller.isFullscreen != windowManager.isFullscreen) {
@@ -100,27 +150,11 @@ actual fun VideoPlayer(controller: VideoPlayerController, modifier: Modifier) {
         onDispose { windowManager.exitFullscreen() }
     }
 
-    Box(modifier.fillMaxSize()) {
-        Canvas(
-            modifier = Modifier
-                .matchParentSize()
-                .onSizeChanged { controller.resize(it.width, it.height) }
-        ) {
-            controller.withImage { image ->
-                if (image == null || size.width <= 0f || size.height <= 0f) return@withImage
-
-                val fit = minOf(size.width / image.width, size.height / image.height)
-                val crop = maxOf(size.width / image.width, size.height / image.height)
-                val scale = fit + zoom * (crop - fit)
-                val width = image.width * scale
-                val height = image.height * scale
-                val left = (size.width - width) / 2f
-                val top = (size.height - height) / 2f
-
-                drawIntoCanvas {
-                    it.skiaCanvas.drawImageRect(image, Rect.makeXYWH(left, top, width, height))
-                }
-            }
-        }
-    }
+    Spacer(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { controller.resize(it.width, it.height) }
+            .clipToBounds()
+            .then(VideoFrameElement(controller))
+    )
 }
