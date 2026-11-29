@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=@OWNER@
+Exec=@EXEC@ %u
+Terminal=false
+MimeType=@MIME_TYPES@
+NoDisplay=true
