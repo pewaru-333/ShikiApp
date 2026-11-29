@@ -241,6 +241,7 @@
     <string name="text_filters">Фильтры</string>
     <string name="text_genres">Жанры</string>
     <string name="text_kind">Тип</string>
+    <string name="text_my_list">Мой список</string>
     <string name="text_rating">Рейтинг</string>
     <string name="text_score">Оценка</string>
     <string name="text_search">Поиск</string>
