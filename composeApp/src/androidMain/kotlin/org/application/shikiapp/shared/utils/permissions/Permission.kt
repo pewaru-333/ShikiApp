@@ -47,7 +47,7 @@ class Permission(private val activity: Activity?, private val permission: String
         if (activity == null) return false
 
         val granted = when (permission) {
-            Manifest.permission.WRITE_EXTERNAL_STORAGE -> Build.VERSION.SDK_INT > Build.VERSION_CODES.TIRAMISU ||
+            Manifest.permission.WRITE_EXTERNAL_STORAGE -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
                     ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED
 
             else -> ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED
@@ -60,9 +60,16 @@ class Permission(private val activity: Activity?, private val permission: String
 }
 
 @Composable
-actual fun rememberPermissionState(permission: String): PermissionState {
+actual fun rememberPermissionState(permission: PermissionType): PermissionState {
     val activity = LocalActivity.current
-    val permissionState = remember(permission) { Permission(activity, permission) }
+    val permissionState = remember(permission) {
+        Permission(
+            activity = activity,
+            permission = when (permission) {
+                PermissionType.GALLERY -> Manifest.permission.WRITE_EXTERNAL_STORAGE
+            }
+        )
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         permissionState.refresh()
     }

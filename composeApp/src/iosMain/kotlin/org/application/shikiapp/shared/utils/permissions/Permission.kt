@@ -6,10 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import platform.Foundation.NSURL
-import platform.Photos.PHAuthorizationStatusAuthorized
-import platform.Photos.PHAuthorizationStatusDenied
-import platform.Photos.PHAuthorizationStatusRestricted
-import platform.Photos.PHPhotoLibrary
+import platform.Photos.*
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationOpenSettingsURLString
 
@@ -50,9 +47,11 @@ class Permission(private val delegate: PermissionDelegate) : PermissionState {
 }
 
 @Composable
-actual fun rememberPermissionState(permission: String): PermissionState {
+actual fun rememberPermissionState(permission: PermissionType): PermissionState {
     val permissionState = remember(permission) {
-        Permission(getPermissionDelegate(permission))
+        when (permission) {
+            PermissionType.GALLERY -> Permission(GalleryPermissionDelegate())
+        }
     }
 
     LifecycleResumeEffect(permission) {
@@ -63,17 +62,6 @@ actual fun rememberPermissionState(permission: String): PermissionState {
     return permissionState
 }
 
-fun getPermissionDelegate(permission: String) = when (permission) {
-    "gallery" -> GalleryPermissionDelegate()
-    else -> object : PermissionDelegate {
-        override fun isGranted() = false
-        override fun isDenied() = true
-        override fun request(onResult: () -> Unit) {
-            onResult()
-        }
-    }
-}
-
 interface PermissionDelegate {
     fun isGranted(): Boolean
     fun isDenied(): Boolean
@@ -81,15 +69,14 @@ interface PermissionDelegate {
 }
 
 internal class GalleryPermissionDelegate : PermissionDelegate {
-    override fun isGranted() =
-        PHPhotoLibrary.authorizationStatus() == PHAuthorizationStatusAuthorized
+    override fun isGranted() = PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelAddOnly) == PHAuthorizationStatusAuthorized
 
     override fun isDenied(): Boolean {
-        val status = PHPhotoLibrary.authorizationStatus()
+        val status = PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelAddOnly)
         return status == PHAuthorizationStatusDenied || status == PHAuthorizationStatusRestricted
     }
 
-    override fun request(onResult: () -> Unit) = PHPhotoLibrary.requestAuthorization { _ ->
+    override fun request(onResult: () -> Unit) = PHPhotoLibrary.requestAuthorizationForAccessLevel(PHAccessLevelAddOnly) { _ ->
         CoroutineScope(Dispatchers.Main).launch {
             onResult()
         }

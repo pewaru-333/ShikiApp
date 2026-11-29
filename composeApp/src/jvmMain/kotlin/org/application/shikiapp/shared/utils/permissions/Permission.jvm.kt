@@ -3,13 +3,13 @@ package org.application.shikiapp.shared.utils.permissions
 import androidx.compose.runtime.Composable
 
 @Composable
-actual fun rememberPermissionState(permission: String) = object : PermissionState {
+actual fun rememberPermissionState(permission: PermissionType) = object : PermissionState {
     override var isGranted: Boolean
         get() = true
-        set(value) = Unit
+        set(_) = Unit
     override var showRationale: Boolean
         get() = false
-        set(value) = Unit
+        set(_) = Unit
 
     override fun launchRequest() = Unit
     override fun refresh() = Unit
