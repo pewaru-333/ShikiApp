@@ -16,6 +16,8 @@ interface IPreferences {
         putString(key, value.name)
     }
 
+    fun edit(action: IPreferences.() -> Unit) = action()
+
     fun remove(key: String)
 
     fun flow(key: String): Flow<Unit>

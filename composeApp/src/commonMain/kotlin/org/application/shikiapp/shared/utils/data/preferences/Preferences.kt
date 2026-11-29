@@ -11,7 +11,6 @@ import org.application.shikiapp.shared.di.Preferences
 import org.application.shikiapp.shared.models.data.Token
 import org.application.shikiapp.shared.utils.*
 import org.application.shikiapp.shared.utils.enums.*
-import org.application.shikiapp.shared.utils.extensions.edit
 import org.application.shikiapp.shared.utils.extensions.getEnum
 import org.application.shikiapp.shared.utils.extensions.getEnumFlow
 import org.application.shikiapp.shared.utils.extensions.getFlow
@@ -48,8 +47,6 @@ class Preferences(private val app: IPreferences) {
     val proxyUsername = PreferenceString(PREF_PROXY_USERNAME, BLANK)
     val proxyPassword = PreferenceString(PREF_PROXY_PASSWORD, BLANK)
 
-
-
     val token: Token?
         get() {
             val accessToken = app.getString(ACCESS_TOKEN, BLANK)
@@ -63,6 +60,13 @@ class Preferences(private val app: IPreferences) {
                 refreshToken = refreshToken
             )
         }
+
+    val isLoggedInFlow: Flow<Boolean>
+        get() = combine(
+            flow = app.getFlow(ACCESS_TOKEN, BLANK),
+            flow2 = app.getFlow(REFRESH_TOKEN, BLANK),
+            transform = { tokenA, tokenR -> tokenA.isNotBlank() && tokenR.isNotBlank() }
+        )
 
     val libAuthState: String
         get() = app.getString(AUTH_STATE_LIB, BLANK)

@@ -1,97 +1,90 @@
 package org.application.shikiapp.shared.utils.data.preferences
 
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.map
 import org.application.shikiapp.shared.AppConfig
+import org.application.shikiapp.shared.platform.Platform
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.Properties
 
 class PreferencesDesktop(appConfig: AppConfig) : IPreferences {
+    private val lock = Any()
     private val userAgent = appConfig.userAgent
-    private val prefsDir: File = run {
-        val os = System.getProperty("os.name").lowercase()
-        val baseDir = when {
-            os.contains("win") -> File(System.getenv("APPDATA"), userAgent)
+    private val prefsDir = if (Platform.isWindows()) {
+        File(Platform.getAppData(), userAgent)
+    } else {
+        File(Platform.getUserHome(), ".config/$userAgent")
+    }
+    private val prefsFile = File(prefsDir, "preferences_${userAgent.lowercase()}.properties").toPath()
+    private val values = MutableStateFlow(load())
 
-            else -> File(System.getProperty("user.home"), ".config/$userAgent")
+    private fun load(): Map<String, String> {
+        Files.createDirectories(prefsFile.parent)
+
+        val properties = Properties()
+        if (Files.exists(prefsFile)) {
+            Files.newInputStream(prefsFile).use(properties::load)
         }
 
-        baseDir.also { if (!it.exists()) it.mkdirs() }
+        return properties.stringPropertyNames().associateWith(properties::getProperty)
     }
 
-    private val prefsFile = File(prefsDir, "preferences_${userAgent.lowercase()}.properties")
-    private val properties = Properties()
+    override fun getBoolean(key: String, defaultValue: Boolean) = getValue(key, defaultValue, String::toBooleanStrictOrNull)
+    override fun getInt(key: String, defaultValue: Int) = getValue(key, defaultValue, String::toIntOrNull)
+    override fun getLong(key: String, defaultValue: Long) = getValue(key, defaultValue, String::toLongOrNull)
+    override fun getString(key: String, defaultValue: String) = values.value[key] ?: defaultValue
 
-    private val _updates = MutableSharedFlow<String>(extraBufferCapacity = 64)
+    override fun putBoolean(key: String, value: Boolean) = putString(key, value.toString())
+    override fun putInt(key: String, value: Int) = putString(key, value.toString())
+    override fun putLong(key: String, value: Long) = putString(key, value.toString())
+    override fun putString(key: String, value: String) = setValue(key, value)
 
-    init {
-        if (!prefsDir.exists()) prefsDir.mkdirs()
-        if (prefsFile.exists()) {
-            FileInputStream(prefsFile).use { properties.load(it) }
-        }
-    }
+    override fun remove(key: String) = setValue(key, null)
 
-    private fun save() {
-        synchronized(properties) {
-            FileOutputStream(prefsFile).use { properties.store(it, null) }
-        }
-    }
-
-    override fun getBoolean(key: String, defaultValue: Boolean) =
-        properties.getProperty(key, defaultValue.toString()).toBooleanStrict()
-
-    override fun putBoolean(key: String, value: Boolean) {
-        if (properties.getProperty(key)?.toBooleanStrictOrNull() == value) return
-
-        properties.setProperty(key, value.toString())
-        save()
-        _updates.tryEmit(key)
-    }
-
-
-    override fun getInt(key: String, defaultValue: Int) =
-        properties.getProperty(key, defaultValue.toString()).toInt()
-
-
-    override fun putInt(key: String, value: Int) {
-        if (properties.getProperty(key)?.toIntOrNull() == value) return
-
-        properties.setProperty(key, value.toString())
-        save()
-        _updates.tryEmit(key)
-    }
-
-    override fun getLong(key: String, defaultValue: Long) =
-        properties.getProperty(key, defaultValue.toString()).toLong()
-
-    override fun putLong(key: String, value: Long) {
-        if (properties.getProperty(key)?.toLongOrNull() == value) return
-
-        properties.setProperty(key, value.toString())
-        save()
-        _updates.tryEmit(key)
-    }
-
-    override fun getString(key: String, defaultValue: String) =
-        properties.getProperty(key, defaultValue)
-
-    override fun putString(key: String, value: String) {
-        if (properties.getProperty(key) == value) return
-
-        properties.setProperty(key, value)
-        save()
-        _updates.tryEmit(key)
-    }
-
-    override fun remove(key: String) {
-        properties.remove(key)
-        save()
-        _updates.tryEmit(key)
-    }
-
-    override fun flow(key: String): Flow<Unit> = _updates
-        .filter { it == key }
-        .onStart { emit(key) }
+    override fun flow(key: String): Flow<Unit> = values
+        .distinctUntilChangedBy { it[key] }
         .map { }
+
+    private fun <T> getValue(key: String, defaultValue: T, transform: (String) -> T?): T =
+        values.value[key]?.let(transform) ?: defaultValue
+
+    private fun setValue(key: String, value: String?) {
+        synchronized(lock) {
+            val previous = values.value
+            if (previous[key] == value) return
+
+            val updated = previous.toMutableMap()
+            if (value == null) {
+                updated.remove(key)
+            } else {
+                updated[key] = value
+            }
+
+            save(updated)
+            values.value = updated
+        }
+    }
+
+    private fun save(snapshot: Map<String, String>) {
+        val properties = Properties().apply { putAll(snapshot) }
+        val temporary = Files.createTempFile(prefsFile.parent, "preferences-", ".tmp")
+
+        try {
+            Files.newOutputStream(temporary).use { properties.store(it, null) }
+
+            try {
+                Files.move(temporary, prefsFile, ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary, prefsFile, REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
+    }
 }

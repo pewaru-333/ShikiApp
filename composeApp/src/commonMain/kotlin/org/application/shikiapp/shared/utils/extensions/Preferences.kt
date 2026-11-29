@@ -5,8 +5,6 @@ import org.application.shikiapp.shared.utils.data.preferences.IPreferences
 
 fun <T> IPreferences.flow(key: String, mapper: () -> T) = flow(key).map { mapper() }
 
-inline fun IPreferences.edit(action: IPreferences.() -> Unit) = action()
-
 inline fun <reified E : Enum<E>> IPreferences.getEnum(key: String, defaultValue: E) =
     runCatching { enumValueOf<E>(getString(key, defaultValue.name)) }.getOrDefault(defaultValue)
 
