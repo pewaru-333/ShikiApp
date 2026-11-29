@@ -43,11 +43,7 @@ object HtmlParser {
         val document = Ksoup.parse(html, baseUrl)
         document.select("div.right-text, .b-replies, script, style").remove()
 
-        for (english in document.select("span.name-en")) {
-            val russian = english.nextElementSibling()?.takeIf { it.hasClass("name-ru") } ?: continue
-            if (russian.text().isNotBlank()) english.remove()
-            else russian.remove()
-        }
+        localizeNameSpans(document)
 
         for (element in document.select("[data-text-ru], [data-text-en]")) {
             val text = element.attr("data-text-ru").ifBlank { element.attr("data-text-en") }
@@ -55,6 +51,14 @@ object HtmlParser {
         }
 
         return Parser().parseNodes(document.body().childNodes())
+    }
+
+    internal fun localizeNameSpans(root: Element) {
+        for (english in root.select("span.name-en")) {
+            val russian = english.nextElementSibling()?.takeIf { it.hasClass("name-ru") } ?: continue
+            if (russian.text().isNotBlank()) english.remove()
+            else russian.remove()
+        }
     }
 
     private class Parser {

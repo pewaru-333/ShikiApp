@@ -255,22 +255,6 @@ object Formatter {
         ?: id?.let { "/system/animes/original/$it.jpg" }
             .orEmpty()
 
-    fun localizeNames(text: String) : String {
-        val fullPattern = Regex("""<span class="name-en">(.*?)</span><span class="name-ru">(.*?)</span>""")
-        val englishPattern = Regex("""<span class="name-en">(.*?)</span>""")
-        val russianPattern = Regex("""<span class="name-ru">(.*?)</span>""")
-
-        var modifiedHtml = text.replace(fullPattern, """<span class="name-ru">$2</span>""")
-
-        if (!modifiedHtml.contains("<span class=\"name-ru\">")) {
-            modifiedHtml = modifiedHtml.replace(englishPattern, """<span class="name-en">$1</span>""")
-        }
-
-        return modifiedHtml
-            .replace(russianPattern, "$1")
-            .replace(englishPattern, "$1")
-    }
-
     fun localizeHtmlBody(html: String) =
         Regex("""<([a-zA-Z0-9]+)([^>]*)>(.*?)</\1>""").replace(html) { result ->
             val tagName = result.groupValues[1]
