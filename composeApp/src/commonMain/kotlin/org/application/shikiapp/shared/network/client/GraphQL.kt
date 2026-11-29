@@ -3,6 +3,7 @@ package org.application.shikiapp.shared.network.client
 import com.apollographql.apollo.api.Query
 import org.application.shikiapp.generated.common.*
 import org.application.shikiapp.generated.common.type.OrderEnum
+import org.application.shikiapp.shared.di.Preferences
 import org.application.shikiapp.shared.models.ui.mappers.mapper
 import org.application.shikiapp.shared.models.ui.mappers.toContent
 import org.application.shikiapp.shared.utils.enums.Order
@@ -25,7 +26,8 @@ object GraphQL {
         rating: String?,
         genre: String?,
         studio: String?,
-        search: String?
+        search: String?,
+        myList: String? = null
     ) = getList(
         mapper = { it.animes.map(AnimeListQuery.Data.Anime::mapper) },
         query = AnimeListQuery(
@@ -40,6 +42,7 @@ object GraphQL {
             rating = rating,
             genre = genre,
             studio = studio,
+            mylist = myList?.takeIf { Preferences.token != null },
             search = search
         )
     )
@@ -72,7 +75,8 @@ object GraphQL {
         score: Int?,
         genre: String?,
         publisher: String?,
-        search: String?
+        search: String?,
+        myList: String? = null
     ) = getList(
         mapper = { it.mangas.map(MangaListQuery.Data.Manga::mapper) },
         query = MangaListQuery(
@@ -85,6 +89,7 @@ object GraphQL {
             score = score,
             genre = genre,
             publisher = publisher,
+            mylist = myList?.takeIf { Preferences.token != null },
             search = search
         )
     )
