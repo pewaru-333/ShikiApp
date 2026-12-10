@@ -162,7 +162,7 @@ class KodikParser private constructor(client: HttpClient, override val token: St
 
     companion object {
         private const val TOKEN_ENC = "56n768q08s43091901p44o54sr970049"
-        private const val SEARCH_URL_ENC = "uggcf://xbqvx-ncv.pbz/frnepu"
+        private const val SEARCH_URL_ENC = "uggcf://i1.xbq-ncv.pbz/frnepu"
         private const val PLAYER_URL_ENC = "uggcf://xbqvxcynlre.pbz"
 
         private val SEARCH_URL by lazy { cypher13(SEARCH_URL_ENC) }
