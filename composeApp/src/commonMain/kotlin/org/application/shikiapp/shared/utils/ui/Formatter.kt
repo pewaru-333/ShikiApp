@@ -282,7 +282,7 @@ object Formatter {
     fun getOngoingSeason(): String {
         val currentDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
 
-        val currentSeason = Season.entries.first { currentDate.month in it.months }
+        val currentSeason = Season.entries[currentDate.month.ordinal / 3]
         val previousSeason = Season.entries.getOrNull(currentSeason.ordinal - 1) ?: Season.AUTUMN
 
         val currentYear = currentDate.year
