@@ -362,7 +362,7 @@ object HtmlParser {
     private val styleBold = SpanStyle(fontWeight = FontWeight.Bold)
     private val styleItalic = SpanStyle(fontStyle = FontStyle.Italic)
     private val styleUnderline = SpanStyle(textDecoration = TextDecoration.Underline)
-    private val styleLink = SpanStyle(color = Color(0xFF33BBFF), textDecoration = TextDecoration.Underline)
+    private val styleLink = SpanStyle(color = Color(0xFF2674D9), textDecoration = TextDecoration.Underline)
     private val styleCode = SpanStyle(fontFamily = FontFamily.Monospace, background = Color(0x20888888))
     private val styleSup = SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.8.em)
     private val styleSub = SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.8.em)
