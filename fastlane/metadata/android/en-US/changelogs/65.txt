@@ -1,0 +1,3 @@
+— Added support for updated login through the website.
+— Fixed a bug that caused anime to be displayed incorrectly in the Calendar tab when the time of year was changing.
+— Fixed the color of links when displaying content.

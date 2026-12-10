@@ -57,12 +57,6 @@ android {
     }
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
-    }
-}
-
 dependencies {
     // Plugin
     implementation(projects.composeApp)

@@ -1,5 +1,0 @@
-— A filter has been added to the catalog to include or exclude items from its list.
-— Improved video loading and subtitle switching in the player on the PC.
-— Optimized format detection when saving images.
-— The login window for the ShikiRip account on the PC has been updated.
-— Fixed duplication of names in descriptions and news.
