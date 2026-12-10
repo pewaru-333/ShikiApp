@@ -107,6 +107,26 @@ class Preferences(private val app: IPreferences) {
         putLong(CREATED_AT, token.createdAt)
     }
 
+    fun saveAuthAttempt(state: String, verifier: String) = app.edit {
+        putString("shiki_oauth_state", state)
+        putString("shiki_oauth_verifier", verifier)
+    }
+
+
+    fun saveCodeVerifier(state: String?): String? {
+        if (state.isNullOrBlank() || state != app.getString("shiki_oauth_state", BLANK)) {
+            return null
+        }
+
+        val verifier = app.getString("shiki_oauth_verifier", BLANK)
+        app.edit {
+            remove("shiki_oauth_state")
+            remove("shiki_oauth_verifier")
+        }
+
+        return verifier.takeIf(String::isNotBlank)
+    }
+
     fun saveAuthLib(state: String, verifier: String) = app.edit {
         putString(AUTH_STATE_LIB, state)
         putString(CODE_VERIFIER_LIB, verifier)

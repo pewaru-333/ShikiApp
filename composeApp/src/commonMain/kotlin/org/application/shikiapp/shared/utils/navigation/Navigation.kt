@@ -126,7 +126,7 @@ private fun AppNavHost(navigator: NavHostController) =
         composable<Profile>(
             deepLinks = listOf(
                 navDeepLink<Login>("*") {
-                    uriPattern = "${AppConfig.redirectUri}?code={code}&error={error}"
+                    uriPattern = "${AppConfig.redirectUri}?code={code}&error={error}&state={state}"
                 }
             )
         ) {

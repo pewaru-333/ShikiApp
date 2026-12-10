@@ -14,6 +14,7 @@ object ProductServices {
         userAgent = "ShikiApp",
         clientId = "C0IlIBQYqt9VHjuoayfbBG9ulhBH9XWuTOxSX_6oE6g",
         clientSecret = "0U2MtkFgtGUP9_TFKBw1ORVy6S68KZDz_AdKsoMfnFM",
+        usePkce = true,
         redirectUri = "app://login",
         authScopes = setOf("user_rates", "messages", "comments", "topics", "clubs", "friends")
     )

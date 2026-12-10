@@ -17,11 +17,13 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import io.ktor.http.URLBuilder
+import io.ktor.util.generateNonceSuspend
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.application.shikiapp.shared.di.AppConfig
+import org.application.shikiapp.shared.di.Preferences
 import org.application.shikiapp.shared.network.client.AnimeLibAuth
 import org.application.shikiapp.shared.network.client.ApiRoutes
 import org.application.shikiapp.shared.network.client.Network
@@ -166,7 +168,14 @@ fun rememberAuthLauncher(uriHandler: UriHandler): AuthLauncher {
 
             scope.launch {
                 try {
-                    authUri = ApiRoutes.authUri(Network.baseUrlResolver.resolve())
+                    authUri = if (AppConfig.usePkce) {
+                        val state = generateNonceSuspend(40)
+                        val verifier = generateNonceSuspend(64)
+                        Preferences.saveAuthAttempt(state, verifier)
+                        ApiRoutes.authUri(AppConfig.baseUrl, state, verifier)
+                    } else {
+                        ApiRoutes.authUri(Network.baseUrlResolver.resolve())
+                    }
 
                     if (!isAuthLoginAvailable()) {
                         toast.onShow(Res.string.text_error_login_page)

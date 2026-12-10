@@ -29,7 +29,7 @@ import kotlin.time.Duration.Companion.milliseconds
 class Profile(private val client: HttpClient) {
     private val mutex = Mutex()
 
-    suspend fun getToken(code: String) = client.submitForm(
+    suspend fun getToken(code: String, verifier: String?) = client.submitForm(
         url = ApiRoutes.tokenUrl,
         formParameters = parameters {
             append("grant_type", "authorization_code")
@@ -37,6 +37,7 @@ class Profile(private val client: HttpClient) {
             append("client_secret", AppConfig.clientSecret)
             append("code", code)
             append("redirect_uri", AppConfig.redirectUri)
+            verifier?.let { append("code_verifier", it) }
         }
     ) {
         expectSuccess = true

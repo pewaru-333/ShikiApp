@@ -24,7 +24,7 @@ sealed interface Screen {
     object Profile : Screen
 
     @Serializable
-    data class Login(val code: String? = null, val error: String? = null) : Screen
+    data class Login(val code: String? = null, val error: String? = null, val state: String? = null) : Screen
 
     @Serializable
     data class AnimeLibLogin(val code: String? = null, val state: String? = null, val error: String? = null) : Screen

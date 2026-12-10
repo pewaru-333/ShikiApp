@@ -7,6 +7,7 @@ import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.plugins.auth.clearAuthTokens
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.*
+import org.application.shikiapp.shared.di.AppConfig
 import org.application.shikiapp.shared.di.Preferences
 import org.application.shikiapp.shared.models.data.Token
 import org.application.shikiapp.shared.models.states.BaseDialogState
@@ -103,7 +104,15 @@ class ProfileViewModel(private val saved: SavedStateHandle) : UserViewModel(save
         }
 
         return try {
-            val token = Network.profile.getToken(code)
+            val usePkce = AppConfig.usePkce
+            val verifier = if (usePkce) Preferences.saveCodeVerifier(args.state) else null
+
+            if (usePkce && verifier == null) {
+                emit(LoginResponse.Error(Res.string.text_error_login, false))
+                return false
+            }
+
+            val token = Network.profile.getToken(code, verifier)
             currentCoroutineContext().ensureActive()
 
             Preferences.saveToken(token)
