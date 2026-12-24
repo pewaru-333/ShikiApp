@@ -20,18 +20,27 @@ import androidx.compose.ui.unit.sp
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemKey
+import org.application.shikiapp.shared.di.Preferences
+import org.application.shikiapp.shared.models.data.LocalNotificationEvent
 import org.application.shikiapp.shared.models.ui.list.Dialog
 import org.application.shikiapp.shared.models.ui.list.Message
 import org.application.shikiapp.shared.network.response.AsyncData
 import org.application.shikiapp.shared.network.response.Response
+import org.application.shikiapp.shared.notifications.OngoingNotifications
 import org.application.shikiapp.shared.ui.theme.Icons
 import org.application.shikiapp.shared.utils.ResourceText
+import org.application.shikiapp.shared.utils.data.preferences.rememberPreference
 import org.application.shikiapp.shared.utils.enums.Kind
 import org.application.shikiapp.shared.utils.enums.Status
 import org.application.shikiapp.shared.utils.navigation.Screen
+import org.application.shikiapp.shared.utils.ui.Formatter
 import org.jetbrains.compose.resources.stringResource
 import shikiapp.composeapp.generated.resources.Res
+import shikiapp.composeapp.generated.resources.notification_episode_released
+import shikiapp.composeapp.generated.resources.notification_episodes_released
 import shikiapp.composeapp.generated.resources.text_broadcast_message_club
+import shikiapp.composeapp.generated.resources.text_local_notifications
+import shikiapp.composeapp.generated.resources.text_local_notifications_clear
 import shikiapp.composeapp.generated.resources.text_no_messages
 
 @Composable
@@ -465,17 +474,20 @@ fun Notifications(
     onDelete: (Long) -> Unit,
     onNavigate: (Screen) -> Unit
 ) {
+    val history by rememberPreference { notificationsHistory }
+    val localEvents = remember(history) { OngoingNotifications.decodeHistory(history) }
+
     Box(Modifier.fillMaxSize()) {
         when (list.loadState.refresh) {
-            is LoadState.Loading if list.itemCount == 0 -> {
+            is LoadState.Loading if list.itemCount == 0 && localEvents.isEmpty() -> {
                 LoadingScreen(Modifier.background(MaterialTheme.colorScheme.surface))
             }
 
-            is LoadState.Error if list.itemCount == 0 -> {
+            is LoadState.Error if list.itemCount == 0 && localEvents.isEmpty() -> {
                 ErrorScreen(list::retry)
             }
 
-            is LoadState.NotLoading if list.itemCount == 0 && list.loadState.append.endOfPaginationReached -> {
+            is LoadState.NotLoading if list.itemCount == 0 && list.loadState.append.endOfPaginationReached && localEvents.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), Alignment.Center) {
                     Text(stringResource(Res.string.text_no_messages))
                 }
@@ -483,6 +495,36 @@ fun Notifications(
 
             else -> {
                 LazyColumn(Modifier.fillMaxSize()) {
+                    if (localEvents.isNotEmpty()) {
+                        item(key = "local_new_episodes_header") {
+                            LocalNotificationsHeader(
+                                onClear = { Preferences.notificationsHistory.value = "" }
+                            )
+                        }
+
+                        items(
+                            items = localEvents,
+                            key = { event -> "local_${event.animeId}_${event.createdAt}_${event.episodes.firstOrNull()}" }
+                        ) { event ->
+                            LocalNotification(
+                                event = event,
+                                onNavigate = onNavigate,
+                                onDelete = {
+                                    Preferences.notificationsHistory.value = OngoingNotifications.removeHistoryEvent(
+                                        raw = history,
+                                        animeId = event.animeId,
+                                        createdAt = event.createdAt
+                                    )
+                                }
+                            )
+                            HorizontalDivider()
+                        }
+                    }
+
+                    if (list.loadState.refresh is LoadState.Error) {
+                        item { ErrorScreen(list::retry) }
+                    }
+
                     items(list.itemCount, list.itemKey(Message::id)) { index ->
                         list[index]?.let { notification ->
                             Notification(
@@ -511,4 +553,101 @@ fun Notifications(
             }
         }
     }
+}
+
+@Composable
+private fun LocalNotificationsHeader(onClear: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 8.dp)
+        ) {
+            Text(
+                text = stringResource(Res.string.text_local_notifications),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 8.dp)
+            )
+
+            TextButton(onClick = onClear) {
+                Text(stringResource(Res.string.text_local_notifications_clear))
+            }
+        }
+
+        HorizontalDivider()
+    }
+}
+
+@Composable
+private fun LocalNotification(
+    event: LocalNotificationEvent,
+    onNavigate: (Screen) -> Unit,
+    onDelete: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+            .clickable { onNavigate(Screen.Anime(event.animeId)) }
+            .padding(12.dp, 10.dp)
+    ) {
+        CircleContentImage(event.poster, Modifier.size(56.dp))
+
+        Spacer(Modifier.width(12.dp))
+
+        Column(Modifier.weight(1f)) {
+            Text(
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                text = event.title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+
+            Text(
+                text = localEpisodesLabel(event.episodes),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            )
+
+            if (event.createdAt > 0L) {
+                Text(
+                    text = Formatter.convertDate(event.createdAt),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp
+                    )
+                )
+            }
+        }
+
+        Spacer(Modifier.width(8.dp))
+
+        FilledTonalIconButton(
+            content = { VectorIcon(Icons.Trash) },
+            onClick = onDelete,
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer
+            )
+        )
+    }
+}
+
+@Composable
+private fun localEpisodesLabel(episodes: List<Int>): String = when (episodes.size) {
+    0 -> ""
+    1 -> stringResource(Res.string.notification_episode_released, episodes.first())
+    else -> stringResource(Res.string.notification_episodes_released, OngoingNotifications.episodesArgument(episodes))
 }

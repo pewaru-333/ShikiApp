@@ -15,6 +15,7 @@ import org.application.shikiapp.shared.di.AppConfig
 import org.application.shikiapp.shared.di.Preferences
 import org.application.shikiapp.shared.network.client.ApiRoutes
 import org.application.shikiapp.shared.network.client.Network
+import org.application.shikiapp.shared.notifications.rememberNotificationController
 import org.application.shikiapp.shared.ui.theme.Theme
 import org.application.shikiapp.shared.utils.AppLocale
 import org.application.shikiapp.shared.utils.data.preferences.rememberPreference
@@ -29,6 +30,12 @@ fun App(navigator: NavHostController = rememberNavController()) {
     val deepLinkHandler = rememberDeepLinkHandler(navigator::navigate)
 
     val locale by rememberPreference { language }
+
+    val notificationController = rememberNotificationController()
+
+    LaunchedEffect(Unit) {
+        notificationController.sync()
+    }
 
     DisposableEffect(Unit) {
         ExternalUriHandler.listener = { uri ->

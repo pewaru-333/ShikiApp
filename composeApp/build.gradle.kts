@@ -103,10 +103,18 @@ kotlin {
         androidMain {
             dependencies {
                 implementation(libs.androidx.activity.compose)
+                implementation(libs.androidx.core.ktx)
                 implementation(libs.androidx.webkit)
+                implementation(libs.androidx.work)
 
                 implementation(libs.bundles.media3)
                 implementation(libs.libass) // Subtitles (.ass)
+            }
+        }
+
+        commonTest {
+            dependencies {
+                implementation(kotlin("test"))
             }
         }
 

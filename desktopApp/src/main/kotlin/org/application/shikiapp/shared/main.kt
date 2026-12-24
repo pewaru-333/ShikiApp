@@ -4,10 +4,11 @@ package org.application.shikiapp.shared
 
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.v2.Window
@@ -16,6 +17,8 @@ import coil3.compose.setSingletonImageLoaderFactory
 import okio.FileSystem
 import org.application.shikiapp.shared.di.AppModule
 import org.application.shikiapp.shared.di.Module
+import org.application.shikiapp.shared.notifications.DesktopNotificationController
+import org.application.shikiapp.shared.notifications.toAwtImage
 import org.application.shikiapp.shared.platform.Windows
 import org.application.shikiapp.shared.utils.navigation.DesktopDeepLink
 import org.application.shikiapp.shared.utils.navigation.ExternalUriHandler
@@ -40,7 +43,14 @@ fun main(args: Array<String>) {
 
     application {
         val appIcon = rememberVectorPainter(ProductServices.appIcon)
+        val appTitle = stringResource(ProductServices.appName)
+        val notificationIcon = remember(appIcon) { appIcon.toAwtImage() }
         val windowState = rememberWindowState()
+
+        DisposableEffect(notificationIcon, appTitle) {
+            DesktopNotificationController.attachTray(notificationIcon, appTitle)
+            onDispose { }
+        }
 
         setSingletonImageLoaderFactory { context ->
             sharedImageLoader(
@@ -49,11 +59,10 @@ fun main(args: Array<String>) {
             )
         }
 
-        Tray(appIcon)
         Window(
             onCloseRequest = ::exitApplication,
             state = windowState,
-            title = stringResource(ProductServices.appName),
+            title = appTitle,
             icon = appIcon,
             content = {
                 val windowManager = rememberWindowManager(windowState)

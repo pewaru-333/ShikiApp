@@ -246,6 +246,8 @@
     <string name="text_profile_closed">Profile is private</string>
     <string name="text_mail">Mail</string>
     <string name="text_notifications">Notifications</string>
+    <string name="text_local_notifications">New episodes</string>
+    <string name="text_local_notifications_clear">Clear</string>
 
     <!-- Действия -->
     <string name="text_change">Change</string>
@@ -278,6 +280,16 @@
 
     <string name="preference_episode_auto_add">Add an episode to the list</string>
     <string name="preference_episode_auto_add_summary">After 30 seconds of continuous viewing (or the end of it)</string>
+
+    <string name="preference_ongoing_notifications">New episode notifications</string>
+    <string name="preference_ongoing_notifications_summary">Ongoing anime in Watching and Rewatching</string>
+    <string name="preference_ongoing_notifications_check">Check new episodes now</string>
+    <string name="preference_ongoing_notifications_interval">Check frequency</string>
+    <string name="preference_ongoing_notifications_interval_1">Every hour</string>
+    <string name="preference_ongoing_notifications_interval_3">Every 3 hours</string>
+    <string name="preference_ongoing_notifications_interval_6">Every 6 hours</string>
+    <string name="preference_ongoing_notifications_interval_12">Every 12 hours</string>
+    <string name="preference_ongoing_notifications_interval_24">Once a day</string>
 
     <string name="preference_theme">App theme</string>
     <string name="preference_theme_system">System</string>
@@ -334,6 +346,14 @@
     <string name="text_editing">Editing</string>
     <string name="text_empty">Empty</string>
     <string name="text_error">Error!</string>
+    <string name="text_nothing_new">No new episodes</string>
+    <string name="text_found_new_episodes">New episodes: %1$d</string>
+
+    <!-- Notifications -->
+    <string name="notification_channel_name">New episodes</string>
+    <string name="notification_channel_description">Notifications about new episodes of ongoing anime</string>
+    <string name="notification_episode_released">Episode %1$d released</string>
+    <string name="notification_episodes_released">Episodes %1$s released</string>
     <string name="text_error_comment_create">Error while creating comment!</string>
     <string name="text_error_loading">Loading error!</string>
     <string name="text_host">Host</string>

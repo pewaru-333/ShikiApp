@@ -24,6 +24,11 @@ class Preferences(private val app: IPreferences) {
     val rememberCatalogOrder = PreferenceBoolean(PREF_REMEMBER_CATALOG_LAST_ORDER, false)
     val rememberRatesOrder = PreferenceBoolean(PREF_REMEMBER_RATES_LAST_ORDER, false)
     val episodeAutoAdd = PreferenceBoolean(PREF_EPISODE_AUTO_ADD, false)
+    val notifyOngoing = PreferenceBoolean(PREF_NOTIFY_ONGOING, false)
+    val notificationsSnapshot = PreferenceString(PREF_NOTIFICATIONS_SNAPSHOT, BLANK)
+    val notificationsLastCheck = PreferenceLong(PREF_NOTIFICATIONS_LAST_CHECK, 0L)
+    val notificationsInterval = PreferenceEnum(PREF_NOTIFICATIONS_INTERVAL, NotificationInterval.HOURS_6)
+    val notificationsHistory = PreferenceString(PREF_NOTIFICATIONS_HISTORY, BLANK)
 
     val theme = PreferenceEnum(PREF_APP_THEME, Theme.SYSTEM)
     val dynamicColors = PreferenceBoolean(PREF_DYNAMIC_COLORS, false)

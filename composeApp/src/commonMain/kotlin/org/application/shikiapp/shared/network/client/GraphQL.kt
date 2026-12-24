@@ -4,8 +4,13 @@ import com.apollographql.apollo.api.Query
 import org.application.shikiapp.generated.common.*
 import org.application.shikiapp.generated.common.type.OrderEnum
 import org.application.shikiapp.shared.di.Preferences
+import org.application.shikiapp.shared.models.data.AnimeDetails
+import org.application.shikiapp.shared.models.data.WatchListAnime
 import org.application.shikiapp.shared.models.ui.mappers.mapper
 import org.application.shikiapp.shared.models.ui.mappers.toContent
+import org.application.shikiapp.shared.models.ui.mappers.toAnimeDetails
+import org.application.shikiapp.shared.models.ui.mappers.toWatchList
+import org.application.shikiapp.shared.notifications.OngoingNotifications
 import org.application.shikiapp.shared.utils.enums.Order
 import org.application.shikiapp.shared.utils.extensions.getRandomTrending
 import org.application.shikiapp.shared.utils.extensions.mapToResult
@@ -62,6 +67,44 @@ object GraphQL {
 
     fun getAnimeGenres() = Network.apollo.query(AnimeGenresQuery()).toFlow()
         .mapToResult(AnimeGenresQuery.Data::genres)
+
+    suspend fun getWatchList(): List<WatchListAnime> {
+        val result = ArrayList<WatchListAnime>()
+        var page = 1
+
+        while (page <= OngoingNotifications.MAX_PAGES) {
+            val portion = Network.apollo
+                .query(WatchingListQuery(page = page, limit = OngoingNotifications.PAGE_LIMIT))
+                .execute()
+                .dataAssertNoErrors
+                .animes
+
+            result.addAll(portion.map(WatchingListQuery.Data.Anime::toWatchList))
+
+            if (portion.size < OngoingNotifications.PAGE_LIMIT) break
+            page++
+        }
+
+        return result
+    }
+
+    suspend fun getAnimeDetails(ids: List<String>): List<AnimeDetails> {
+        if (ids.isEmpty()) return emptyList()
+
+        val result = ArrayList<AnimeDetails>(ids.size)
+
+        for (chunk in ids.chunked(OngoingNotifications.PAGE_LIMIT)) {
+            val portion = Network.apollo
+                .query(WatchingDetailsQuery(ids = chunk.joinToString(","), limit = chunk.size))
+                .execute()
+                .dataAssertNoErrors
+                .animes
+
+            result.addAll(portion.map(WatchingDetailsQuery.Data.Anime::toAnimeDetails))
+        }
+
+        return result
+    }
 
 // ============================================= Manga =============================================
 

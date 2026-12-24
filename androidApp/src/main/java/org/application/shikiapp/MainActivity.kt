@@ -15,6 +15,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        intent?.data?.let { data ->
+            if (data.scheme == "http" || data.scheme == "https") {
+                ExternalUriHandler.onNewUri(data.toString())
+            }
+        }
+
         setContent {
             CompositionLocalProvider(
                 content = { App() },

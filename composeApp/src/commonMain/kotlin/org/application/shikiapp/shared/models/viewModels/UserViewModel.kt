@@ -376,6 +376,7 @@ open class UserViewModel(private val saved: SavedStateHandle) : ContentDetailVie
                     if (request.status == HttpStatusCode.OK) {
                         updateState { it.copy(dialogState = BaseDialogState.User.DialogAll) }
                         _dialogDeleteError.send(Res.string.text_successfully_deleted_dialog)
+                        getUnreadMessages()
                     } else {
                         _dialogDeleteError.send(Res.string.text_unsuccessfully_deleted_dialog)
                     }
@@ -428,6 +429,7 @@ open class UserViewModel(private val saved: SavedStateHandle) : ContentDetailVie
                         _updatingNotificationMap.update {
                             it + (id to NotificationUpdateType.Deleting(AsyncData.Success(true)))
                         }
+                        getUnreadMessages()
                     } else {
                         _updatingNotificationMap.update { it - id }
                     }
@@ -450,6 +452,8 @@ open class UserViewModel(private val saved: SavedStateHandle) : ContentDetailVie
                             MessageType.NOTIFICATIONS -> _notificationsPagingSource?.invalidate()
                             else -> Unit
                         }
+
+                        getUnreadMessages()
                     }
                 } catch (_: Exception) {
 
@@ -470,6 +474,7 @@ open class UserViewModel(private val saved: SavedStateHandle) : ContentDetailVie
                         _updatingNotificationMap.update {
                             it + (id to NotificationUpdateType.MarkingRead(AsyncData.Success(isRead == 1)))
                         }
+                        getUnreadMessages()
                     } else {
                         _updatingNotificationMap.update { it - id }
                     }
@@ -496,6 +501,8 @@ open class UserViewModel(private val saved: SavedStateHandle) : ContentDetailVie
                             MessageType.NOTIFICATIONS -> _notificationsPagingSource?.invalidate()
                             else -> Unit
                         }
+
+                        getUnreadMessages()
                     }
                 } catch (_: Exception) {
 

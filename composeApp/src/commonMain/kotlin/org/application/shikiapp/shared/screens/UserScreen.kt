@@ -515,6 +515,7 @@ private fun DialogMail(
     LaunchedEffect(isVisible) {
         if (isVisible) {
             mailManager.loadData()
+            mailManager.getUnreadMessages()
         }
     }
 
