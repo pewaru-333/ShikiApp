@@ -52,6 +52,27 @@ query AnimeRandom {
     }
 }
 
+query WatchingList($page: PositiveInt!, $limit: PositiveInt!) {
+    animes(mylist: "watching,rewatching", page: $page, limit: $limit) {
+        id
+        episodesAired
+        userRate {
+            episodes
+        }
+    }
+}
+
+query WatchingDetails($ids: String!, $limit: PositiveInt!) {
+    animes(ids: $ids, limit: $limit) {
+        id
+        name
+        russian
+        poster {
+            mainUrl
+        }
+    }
+}
+
 query AnimeMain($id: String!) {
     animes(ids: $id) {
         ...AnimeContent

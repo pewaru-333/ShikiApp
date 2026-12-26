@@ -50,6 +50,9 @@ class Permission(private val activity: Activity?, private val permission: String
             Manifest.permission.WRITE_EXTERNAL_STORAGE -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
                     ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED
 
+            Manifest.permission.POST_NOTIFICATIONS -> Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED
+
             else -> ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED
         }
 
@@ -67,6 +70,7 @@ actual fun rememberPermissionState(permission: PermissionType): PermissionState 
             activity = activity,
             permission = when (permission) {
                 PermissionType.GALLERY -> Manifest.permission.WRITE_EXTERNAL_STORAGE
+                PermissionType.NOTIFICATIONS -> Manifest.permission.POST_NOTIFICATIONS
             }
         )
     }

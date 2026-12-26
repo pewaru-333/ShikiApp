@@ -9,23 +9,35 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import org.application.shikiapp.shared.di.Preferences
+import org.application.shikiapp.shared.notifications.rememberNotificationController
 import org.application.shikiapp.shared.ui.templates.*
 import org.application.shikiapp.shared.ui.theme.Icons
 import org.application.shikiapp.shared.utils.*
 import org.application.shikiapp.shared.utils.data.preferences.rememberPreference
 import org.application.shikiapp.shared.utils.enums.*
 import org.application.shikiapp.shared.utils.extensions.getLocaleLocalizedName
+import org.application.shikiapp.shared.utils.permissions.PermissionType
+import org.application.shikiapp.shared.utils.permissions.rememberPermissionState
 import org.application.shikiapp.shared.utils.ui.*
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import shikiapp.composeapp.generated.resources.*
 
@@ -39,6 +51,25 @@ fun SettingsScreen(isVisible: Boolean, onBack: () -> Unit) {
     val isCompact = rememberWindowSize().isCompact
 
     var showProxySettings by rememberSaveable { mutableStateOf(false) }
+
+    val notificationController = rememberNotificationController()
+    val notificationPermission = rememberPermissionState(PermissionType.NOTIFICATIONS)
+    val ongoingNotificationsEnabled by rememberPreference { notifyOngoing }
+    val checkInterval by rememberPreference { notificationsInterval }
+    val toast = rememberToastState()
+    val scope = rememberCoroutineScope()
+    var pendingNotificationEnable by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(ongoingNotificationsEnabled, checkInterval) {
+        notificationController.sync()
+    }
+
+    LaunchedEffect(pendingNotificationEnable, notificationPermission.isGranted) {
+        if (pendingNotificationEnable && notificationPermission.isGranted) {
+            Preferences.notifyOngoing.value = true
+            pendingNotificationEnable = false
+        }
+    }
 
     AnimatedDialogScreen(isVisible, stringResource(Res.string.text_settings), onBack) { values ->
         LazyColumn(Modifier.padding(values)) {
@@ -152,6 +183,78 @@ fun SettingsScreen(isVisible: Boolean, onBack: () -> Unit) {
                 title = { Text(stringResource(Res.string.preference_episode_auto_add)) },
                 summary = { Text(stringResource(Res.string.preference_episode_auto_add_summary)) }
             )
+
+            if (notificationController.isSupported) {
+                item(key = PREF_GROUP_APP_LISTS_NOTIFICATIONS) {
+                    Column(Modifier.fillMaxWidth()) {
+                        SwitchPreference(
+                            value = ongoingNotificationsEnabled,
+                            onValueChange = { checked ->
+                                if (checked && !notificationPermission.isGranted) {
+                                    pendingNotificationEnable = true
+                                    notificationPermission.launchRequest()
+                                } else {
+                                    Preferences.notifyOngoing.value = checked
+                                }
+                            },
+                            enabled = Preferences.token != null || ongoingNotificationsEnabled,
+                            title = { Text(stringResource(Res.string.preference_ongoing_notifications)) },
+                            summary = { Text(stringResource(Res.string.preference_ongoing_notifications_summary)) }
+                        )
+
+                        val accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+
+                        AnimatedVisibility(ongoingNotificationsEnabled) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .drawBehind {
+                                        val stroke = 2.dp.toPx()
+                                        val inset = 6.dp.toPx()
+
+                                        drawRoundRect(
+                                            color = accent,
+                                            topLeft = Offset(8.dp.toPx(), inset),
+                                            size = Size(stroke, size.height - inset * 2),
+                                            cornerRadius = CornerRadius(stroke / 2)
+                                        )
+                                    }
+                                    .padding(start = 8.dp)
+                            ) {
+                                ListPreference(
+                                    value = checkInterval,
+                                    onValueChange = { Preferences.notificationsInterval.value = it },
+                                    values = NotificationInterval.entries,
+                                    title = { Text(stringResource(Res.string.preference_ongoing_notifications_interval)) },
+                                    summary = { Text(stringResource(checkInterval.title)) },
+                                    valueToText = { stringResource(it.title) }
+                                )
+
+                                Preference(
+                                    title = { Text(stringResource(Res.string.preference_ongoing_notifications_check)) },
+                                    onClick = {
+                                        scope.launch {
+                                            val count = try {
+                                                notificationController.checkNow()
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (_: Exception) {
+                                                -1
+                                            }
+
+                                            when {
+                                                count < 0 -> toast.onShow(Res.string.text_error)
+                                                count == 0 -> toast.onShow(Res.string.text_nothing_new)
+                                                else -> toast.onShow(getString(Res.string.text_found_new_episodes, count))
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             preferenceCategory(
                 key = PREF_GROUP_APP_SYSTEM,

@@ -271,6 +271,8 @@
     <string name="text_mail">Почта</string>
     <string name="text_manga_list">Список манги</string>
     <string name="text_notifications">Уведомления</string>
+    <string name="text_local_notifications">Новые серии</string>
+    <string name="text_local_notifications_clear">Очистить</string>
     <string name="text_profile">Профиль</string>
     <string name="text_profile_closed">Профиль закрыт</string>
 
@@ -305,6 +307,16 @@
 
     <string name="preference_episode_auto_add">Добавлять эпизод в список</string>
     <string name="preference_episode_auto_add_summary">После 30 секунд непрерывного просмотра (или его конца)</string>
+
+    <string name="preference_ongoing_notifications">Уведомления о новых сериях</string>
+    <string name="preference_ongoing_notifications_summary">Онгоинги в статусах «Смотрю» и «Пересматриваю»</string>
+    <string name="preference_ongoing_notifications_check">Проверить новые серии сейчас</string>
+    <string name="preference_ongoing_notifications_interval">Частота проверки</string>
+    <string name="preference_ongoing_notifications_interval_1">Каждый час</string>
+    <string name="preference_ongoing_notifications_interval_3">Каждые 3 часа</string>
+    <string name="preference_ongoing_notifications_interval_6">Каждые 6 часов</string>
+    <string name="preference_ongoing_notifications_interval_12">Каждые 12 часов</string>
+    <string name="preference_ongoing_notifications_interval_24">Раз в сутки</string>
 
     <string name="preference_theme">Тема приложения</string>
     <string name="preference_theme_system">Системная</string>
@@ -361,6 +373,14 @@
     <string name="text_editing">Редактирование</string>
     <string name="text_empty">Пусто</string>
     <string name="text_error">Ошибка!</string>
+    <string name="text_nothing_new">Новых серий нет</string>
+    <string name="text_found_new_episodes">Новых серий: %1$d</string>
+
+    <!-- Уведомления -->
+    <string name="notification_channel_name">Новые серии</string>
+    <string name="notification_channel_description">Уведомления о выходе новых серий онгоингов</string>
+    <string name="notification_episode_released">Вышла серия %1$d</string>
+    <string name="notification_episodes_released">Вышли серии %1$s</string>
     <string name="text_error_comment_create">Ошибка отправки комментария!</string>
     <string name="text_error_loading">Ошибка загрузки!</string>
     <string name="text_host">Хост</string>
