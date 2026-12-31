@@ -6,25 +6,28 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusRequester
-import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
+import org.application.shikiapp.shared.events.CommentResult
 import org.application.shikiapp.shared.models.ui.Comment
 import kotlin.time.Clock
 
 class CommentListState(
     val comments: LazyPagingItems<Comment>,
     val listState: LazyListState,
-    val textFieldState: TextFieldState,
+    private val draft: TextFieldState,
     val focusRequester: FocusRequester,
     private val scope: CoroutineScope
 ) {
+    internal var action by mutableStateOf<CommentAction?>(null)
+        private set
+    val textFieldState: TextFieldState
+        get() = (action as? CommentAction.Edit)?.input ?: draft
+
+    var isOfftopic by mutableStateOf(false)
     var errorTrigger by mutableLongStateOf(0L)
         private set
 
@@ -32,30 +35,30 @@ class CommentListState(
         errorTrigger = 0L
     }
 
-    fun onEventListener(event: Flow<Boolean>) {
-        scope.launch {
-            event.collectLatest { success ->
-                if (success) {
-                    hideError()
-                    textFieldState.clearText()
-                    focusRequester.requestFocus()
+    internal fun setAction(value: CommentAction?) {
+        if (value is CommentAction.Edit) isOfftopic = value.comment.isOfftopic
+        else if (action is CommentAction.Edit) isOfftopic = false
 
-                    snapshotFlow { comments.loadState.refresh }
-                        .filterIsInstance<LoadState.Loading>()
-                        .firstOrNull()
+        action = value
+        hideError()
+        if (value != null) focusRequester.requestFocus()
+    }
 
-                    snapshotFlow { comments.loadState.refresh }
-                        .filterIsInstance<LoadState.NotLoading>()
-                        .firstOrNull()
+    fun onResult(result: CommentResult) {
+        when (result) {
+            CommentResult.Saved -> {
+                if (action !is CommentAction.Edit) draft.clearText()
+                setAction(null)
+                isOfftopic = false
+                listState.requestScrollToItem(0)
+            }
 
-                    yield()
+            is CommentResult.Deleted -> {
+                if (action?.comment?.id == result.id) setAction(null)
+            }
 
-                    if (comments.itemCount > 0) {
-                        listState.animateScrollToItem(0)
-                    }
-                } else {
-                    errorTrigger = Clock.System.now().toEpochMilliseconds()
-                }
+            CommentResult.Error -> {
+                errorTrigger = Clock.System.now().toEpochMilliseconds()
             }
         }
     }
@@ -76,7 +79,7 @@ class CommentListState(
 @Composable
 fun rememberCommentListState(
     list: LazyPagingItems<Comment>,
-    onCommentEvent: Flow<Boolean>,
+    onCommentEvent: Flow<CommentResult>,
     listState: LazyListState = rememberLazyListState(),
     scope: CoroutineScope = rememberCoroutineScope()
 ): CommentListState {
@@ -84,14 +87,14 @@ fun rememberCommentListState(
         CommentListState(
             comments = list,
             listState = listState,
-            textFieldState = TextFieldState(),
+            draft = TextFieldState(),
             focusRequester = FocusRequester(),
             scope = scope
         )
     }
 
     LaunchedEffect(state, onCommentEvent) {
-        state.onEventListener(onCommentEvent)
+        onCommentEvent.collect(state::onResult)
     }
 
     LaunchedEffect(list.itemCount) {
