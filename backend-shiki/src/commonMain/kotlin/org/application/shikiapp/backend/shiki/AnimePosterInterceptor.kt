@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.application.shikiapp.generated.shikiapp.AnimePosterQuery
 import org.application.shikiapp.shared.network.client.Network
+import org.application.shikiapp.shared.utils.extensions.execute
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -51,9 +52,7 @@ internal class AnimePosterInterceptor : Interceptor {
         val cached = posters[id]
         if (cached != null) return@withLock cached
 
-        val poster = Network.apollo.query(AnimePosterQuery(id))
-            .execute()
-            .dataAssertNoErrors
+        val poster = Network.apollo.execute(AnimePosterQuery(id))
             .animes
             .singleOrNull { it.id == id }
             ?.poster
