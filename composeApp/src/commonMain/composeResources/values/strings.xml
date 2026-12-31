@@ -264,15 +264,20 @@
     <string name="text_about_me">Обо мне</string>
     <string name="text_anime_list">Список аниме</string>
     <string name="text_clubs">Клубы</string>
+    <string name="text_comment_thread">Обсуждение</string>
     <string name="text_comments">Комментарии</string>
     <string name="text_dialogs">Диалоги</string>
     <string name="text_friends">Друзья</string>
     <string name="text_history">История</string>
     <string name="text_mail">Почта</string>
     <string name="text_manga_list">Список манги</string>
+    <string name="text_more_replies">Показать ещё ответы</string>
     <string name="text_notifications">Уведомления</string>
     <string name="text_profile">Профиль</string>
     <string name="text_profile_closed">Профиль закрыт</string>
+    <string name="text_replies">Ответы</string>
+    <string name="text_reply">Ответить</string>
+    <string name="text_reply_to">Ответ пользователю %1$s</string>
 
     <!-- Действия -->
     <string name="text_change">Изменить</string>
@@ -377,6 +382,8 @@
     <string name="text_saved">Сохранено!</string>
     <string name="text_settings">Настройки</string>
     <string name="text_to_profile">В профиль</string>
+    <string name="text_topic">Тема</string>
+    <string name="text_topics">Темы</string>
     <string name="text_try_again">Повторить</string>
     <string name="text_turned_off_short">Выкл.</string>
     <string name="text_unknown">Неизвестно</string>
