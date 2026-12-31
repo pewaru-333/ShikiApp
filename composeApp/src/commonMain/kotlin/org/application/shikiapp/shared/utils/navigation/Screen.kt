@@ -51,6 +51,9 @@ sealed interface Screen {
     data class NewsDetail(val id: Long) : Screen
 
     @Serializable
+    data class CommentThread(val id: Long) : Screen
+
+    @Serializable
     data class UserRates(
         val id: String? = null,
         val type: LinkedType? = null,
