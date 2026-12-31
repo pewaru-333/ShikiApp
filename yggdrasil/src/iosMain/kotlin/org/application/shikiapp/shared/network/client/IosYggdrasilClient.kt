@@ -160,7 +160,7 @@ internal object IosYggdrasilClient : YggdrasilClient {
         }
     }
 
-    @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+    @OptIn(BetaInteropApi::class)
     private fun ByteArray.toNSDataOrNull(): NSData? {
         if (isEmpty()) {
             return null
@@ -174,7 +174,6 @@ internal object IosYggdrasilClient : YggdrasilClient {
         }
     }
 
-    @OptIn(ExperimentalForeignApi::class)
     private fun NSData.toByteArray(): ByteArray {
         if (length == 0uL) {
             return byteArrayOf()
