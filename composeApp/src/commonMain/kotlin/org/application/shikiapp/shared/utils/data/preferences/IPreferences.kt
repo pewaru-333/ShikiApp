@@ -12,9 +12,7 @@ interface IPreferences {
     fun getString(key: String, defaultValue: String): String
     fun putString(key: String, value: String)
 
-    fun <E : Enum<E>> putEnum(key: String, value: E) {
-        putString(key, value.name)
-    }
+    fun <E : Enum<E>> putEnum(key: String, value: E) = putString(key, value.name)
 
     fun edit(action: IPreferences.() -> Unit) = action()
 
