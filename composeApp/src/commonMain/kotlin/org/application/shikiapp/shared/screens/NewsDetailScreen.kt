@@ -37,6 +37,7 @@ import org.application.shikiapp.shared.utils.viewModel
 import org.jetbrains.compose.resources.stringResource
 import shikiapp.composeapp.generated.resources.Res
 import shikiapp.composeapp.generated.resources.text_news_one
+import shikiapp.composeapp.generated.resources.text_topic
 
 @Composable
 fun NewsDetail(onNavigate: (Screen) -> Unit, onBack: () -> Unit) {
@@ -137,6 +138,8 @@ fun NewsDetailView(
 
     val poster = @Composable {
         when (val poster = news.poster) {
+            null -> Unit
+
             is CommentContent.VideoContent -> Box(Modifier.padding(bottom = 16.dp)) {
                 HtmlContent(listOf(poster))
             }
@@ -222,9 +225,16 @@ fun NewsDetailView(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(Res.string.text_news_one)) },
                 navigationIcon = { NavigationIcon(onBack) },
-                actions = { IconComment { onEvent(ContentDetailEvent.ToggleDialog(BaseDialogState.Comments)) } }
+                actions = { IconComment { onEvent(ContentDetailEvent.ToggleDialog(BaseDialogState.Comments)) } },
+                title = {
+                    Text(
+                        text = stringResource(
+                            resource = if (news.isClubTopic) Res.string.text_topic
+                            else Res.string.text_news_one
+                        )
+                    )
+                }
             )
         }
     ) { values ->
@@ -243,12 +253,14 @@ fun NewsDetailView(
                     item { titleUser() }
                     item { body() }
                 }
-                LazyColumn(
-                    modifier = Modifier.weight(0.4f),
-                    contentPadding = PaddingValues(vertical = 16.dp)
-                ) {
-                    item { poster() }
-                    item { media() }
+                if (news.poster != null || news.images.isNotEmpty() || news.videos.isNotEmpty()) {
+                    LazyColumn(
+                        modifier = Modifier.weight(0.4f),
+                        contentPadding = PaddingValues(vertical = 16.dp)
+                    ) {
+                        item { poster() }
+                        item { media() }
+                    }
                 }
             }
         } else {
