@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.util.AttributeSet
 import android.view.View
-import androidx.annotation.OptIn
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
 import org.application.shikiapp.shared.utils.ui.subtitles.SubtitleView.Companion.DEFAULT_BOTTOM_PADDING_FRACTION
@@ -43,7 +42,6 @@ class CanvasSubtitleOutput @JvmOverloads constructor(
         invalidate()
     }
 
-    @OptIn(UnstableApi::class)
     override fun dispatchDraw(canvas: Canvas) {
         val currentCues = cues
         if (currentCues.isEmpty()) return
@@ -91,7 +89,6 @@ class CanvasSubtitleOutput @JvmOverloads constructor(
     }
 
     companion object {
-        @OptIn(UnstableApi::class)
         private fun repositionVerticalCue(cue: Cue) = cue.buildUpon()
             .setPosition(Cue.DIMEN_UNSET)
             .setPositionAnchor(Cue.TYPE_UNSET)
