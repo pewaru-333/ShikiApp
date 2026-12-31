@@ -24,7 +24,6 @@ import org.application.shikiapp.shared.models.states.ExpandedFilters
 import org.application.shikiapp.shared.models.states.FiltersState
 import org.application.shikiapp.shared.models.ui.list.BasicContent
 import org.application.shikiapp.shared.models.ui.mappers.toContent
-import org.application.shikiapp.shared.network.client.GraphQL
 import org.application.shikiapp.shared.network.client.Network
 import org.application.shikiapp.shared.network.paging.CommonPaging
 import org.application.shikiapp.shared.network.paging.ContentPaging
@@ -32,7 +31,7 @@ import org.application.shikiapp.shared.utils.BLANK
 import org.application.shikiapp.shared.utils.enums.CatalogItem
 import org.application.shikiapp.shared.utils.enums.LinkedType
 import org.application.shikiapp.shared.utils.enums.PeopleFilterItem
-import org.application.shikiapp.shared.utils.extensions.commaJoin
+import org.application.shikiapp.shared.utils.extensions.commaJoinOrNull
 import org.application.shikiapp.shared.utils.extensions.toggle
 import org.application.shikiapp.shared.utils.extensions.toggleFilter
 import org.application.shikiapp.shared.utils.navigation.Screen
@@ -80,7 +79,7 @@ class CatalogViewModel(saved: SavedStateHandle) : ViewModel() {
         .onEach { loggedIn ->
             if (!loggedIn) {
                 _filters.update { filters ->
-                    filters.mapValues { (_, state) ->
+                    filters.mapValues { [_, state] ->
                         state.copy(myList = emptySet())
                     }
                 }
@@ -109,11 +108,14 @@ class CatalogViewModel(saved: SavedStateHandle) : ViewModel() {
             val cached = _genresCache[type]
             if (cached != null) return@flatMapLatest flowOf(cached)
 
-            val request = if (type == LinkedType.ANIME) GraphQL.getAnimeGenres()
-            else GraphQL.getMangaGenres()
+            flow {
+                val genres = if (type == LinkedType.ANIME) Network.graphql.getAnimeGenres()
+                else Network.graphql.getMangaGenres()
 
-            request
+                emit(genres)
+            }
                 .onEach { _genresCache[type] = it }
+                .catch { emit(emptyList()) }
                 .onStart { emit(emptyList()) }
         }
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -188,71 +190,56 @@ class CatalogViewModel(saved: SavedStateHandle) : ViewModel() {
     ).flow
 
     private suspend fun fetchData(item: CatalogItem, query: FiltersState, page: Int) = when (item) {
-        CatalogItem.ANIME -> GraphQL.getAnimeList(
+        CatalogItem.ANIME -> Network.graphql.getAnimeList(
             page = page,
             limit = pageSize,
-            order = query.order.name.lowercase(),
-            kind = query.kind.commaJoin(),
-            status = query.status.commaJoin(),
-            season = query.seasonSet.commaJoin(),
+            order = query.order,
+            kind = query.kind.commaJoinOrNull(),
+            status = query.status.commaJoinOrNull(),
+            season = query.seasonSet.commaJoinOrNull(),
             score = Formatter.setScore(query.status, query.score),
-            duration = query.duration.commaJoin(),
-            rating = query.rating.commaJoin(),
-            genre = query.genres.commaJoin(),
+            duration = query.duration.commaJoinOrNull(),
+            rating = query.rating.commaJoinOrNull(),
+            genre = query.genres.commaJoinOrNull(),
             studio = query.studio,
-            search = query.title,
-            myList = query.myList.commaJoin().ifEmpty { null }
+            search = query.title.ifBlank { null },
+            myList = query.myList.commaJoinOrNull()
         )
 
-        CatalogItem.MANGA -> GraphQL.getMangaList(
+        CatalogItem.MANGA, CatalogItem.RANOBE -> Network.graphql.getMangaList(
             page = page,
             limit = pageSize,
-            order = query.order.name.lowercase(),
-            kind = query.kind.commaJoin(),
-            status = query.status.commaJoin(),
-            season = query.seasonSet.commaJoin(),
+            order = query.order,
+            status = query.status.commaJoinOrNull(),
+            season = query.seasonSet.commaJoinOrNull(),
             score = Formatter.setScore(query.status, query.score),
-            genre = query.genres.commaJoin(),
+            genre = query.genres.commaJoinOrNull(),
             publisher = query.publisher,
-            search = query.title,
-            myList = query.myList.commaJoin().ifEmpty { null }
-        )
-
-        CatalogItem.RANOBE -> GraphQL.getMangaList(
-            page = page,
-            limit = pageSize,
-            order = query.order.name.lowercase(),
-            kind = buildSet {
+            search = query.title.ifBlank { null },
+            myList = query.myList.commaJoinOrNull(),
+            kind = if (item != CatalogItem.RANOBE || query.kind.any { !it.startsWith('!') }) query.kind.commaJoinOrNull()
+            else buildSet {
                 addAll(query.kind)
-                if (query.kind.none { !it.startsWith("!") }) {
-                    add(MangaKindEnum.light_novel.toString())
-                    add(MangaKindEnum.novel.toString())
-                }
-            }.commaJoin(),
-            status = query.status.commaJoin(),
-            season = query.seasonSet.commaJoin(),
-            score = Formatter.setScore(query.status, query.score),
-            genre = query.genres.commaJoin(),
-            publisher = query.publisher,
-            search = query.title,
-            myList = query.myList.commaJoin().ifEmpty { null }
+                add(MangaKindEnum.light_novel.rawValue)
+                add(MangaKindEnum.novel.rawValue)
+            }.commaJoinOrNull()
         )
 
-        CatalogItem.CHARACTERS -> GraphQL.getCharacters(
-            page = page, limit = pageSize, search = query.title
+        CatalogItem.CHARACTERS -> Network.graphql.getCharacters(
+            page = page, limit = pageSize, search = query.title.ifBlank { null }
         )
 
-        CatalogItem.PEOPLE -> GraphQL.getPeople(
+        CatalogItem.PEOPLE -> Network.graphql.getPeople(
             page = page,
             limit = pageSize,
-            search = query.title,
+            search = query.title.ifBlank { null },
             isSeyu = query.roles.contains(PeopleFilterItem.SEYU).takeIf { it },
             isProducer = query.roles.contains(PeopleFilterItem.PRODUCER).takeIf { it },
             isMangaka = query.roles.contains(PeopleFilterItem.MANGAKA).takeIf { it }
         )
 
-        CatalogItem.USERS -> GraphQL.getUsers(
-            search = query.title,
+        CatalogItem.USERS -> Network.graphql.getUsers(
+            search = query.title.ifBlank { null },
             page = page,
             limit = pageSize
         )
