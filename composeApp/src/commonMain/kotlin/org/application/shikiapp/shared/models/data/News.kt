@@ -27,6 +27,9 @@ class News {
     @SerialName("comments_count")
     val commentsCount: Int = 0
 
+    @SerialName("linked_type")
+    val linkedType: String? = null
+
     @SerialName("user")
     val user: UserBasic = UserBasic()
 }
