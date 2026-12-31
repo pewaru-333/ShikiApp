@@ -2,7 +2,6 @@ package org.application.shikiapp.shared.models.states
 
 import org.application.shikiapp.shared.di.Preferences
 import org.application.shikiapp.shared.models.ui.EpisodeModel
-import org.application.shikiapp.shared.models.ui.SubtitleTrack
 import org.application.shikiapp.shared.models.ui.VideoSourceData
 import org.application.shikiapp.shared.models.ui.VideoVoice
 import org.application.shikiapp.shared.utils.enums.VideoSource
@@ -20,9 +19,7 @@ data class WatchState(
     val currentVoice: VideoVoice? = null,
     val currentEpisode: Int? = null,
     val selectedAnimelibEpisode: EpisodeModel? = null,
-    val audioTrackIndex: Int? = null,
     val qualityList: List<Int> = emptyList(),
-    val subtitles: List<SubtitleTrack> = emptyList(),
     val videoHeaders: Map<String, String> = emptyMap(),
     val videoUrl: String? = null,
     val fallbackUrls: List<String> = emptyList(),

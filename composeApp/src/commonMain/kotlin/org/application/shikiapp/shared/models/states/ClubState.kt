@@ -1,8 +1,8 @@
 package org.application.shikiapp.shared.models.states
 
 data class ClubState(
-    val image: String? = null,
     val isMember: Boolean = false,
+    val isChangingMembership: Boolean = false,
     override val isSendingComment: Boolean = false,
     override val dialogState: BaseDialogState? = null
 ) : BaseState<ClubState> {

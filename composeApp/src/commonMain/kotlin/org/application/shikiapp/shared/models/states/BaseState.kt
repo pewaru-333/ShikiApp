@@ -39,6 +39,7 @@ sealed interface BaseDialogState {
     }
 
     sealed interface Club : BaseDialogState {
+        data object Topics : Club
         data class Image(val url: String?) : Club
 
         enum class Menu(val title: StringResource) : Club {
