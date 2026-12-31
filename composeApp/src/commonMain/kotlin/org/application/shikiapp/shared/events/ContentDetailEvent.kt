@@ -1,6 +1,7 @@
 package org.application.shikiapp.shared.events
 
 import org.application.shikiapp.shared.models.states.BaseDialogState
+import org.application.shikiapp.shared.models.ui.UserRate
 import org.application.shikiapp.shared.utils.enums.Kind
 
 sealed interface ContentDetailEvent {
@@ -15,6 +16,7 @@ sealed interface ContentDetailEvent {
     sealed interface Media : ContentDetailEvent {
         data object CreateRate : Media
         data object ChangeRate : Media
+        data class RestoreRate(val rate: UserRate?) : Media
         data object DeleteRate : Media
 
         sealed interface Anime : ContentDetailEvent {
