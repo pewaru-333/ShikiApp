@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-
 package org.application.shikiapp.shared.screens
 
 import androidx.compose.animation.*
@@ -198,7 +196,7 @@ fun UserView(
         }
     }
 
-    val (imageUrls, initialIndex) = galleryInfo
+    val [imageUrls, initialIndex] = galleryInfo
 
     DialogImages(
         images = imageUrls,
