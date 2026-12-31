@@ -385,6 +385,9 @@ private fun Notification(
         modifier = modifier
             .fillMaxWidth()
             .drawBehind { drawRect(backgroundColor) }
+            .clickable(enabled = notification.commentId != null) {
+                notification.commentId?.let { onNavigate(Screen.CommentThread(it)) }
+            }
             .padding(12.dp, 10.dp)
     ) {
         Row(
