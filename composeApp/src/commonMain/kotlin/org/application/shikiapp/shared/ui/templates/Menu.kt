@@ -9,9 +9,9 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -59,7 +59,7 @@ fun <T> BoxWithConstraintsScope.MenuPlayerItems(
                 val interactionSource = remember(::MutableInteractionSource)
                 val isFocused by interactionSource.collectIsFocusedAsState()
 
-                DropdownMenuItem(
+                SelectableDropdownMenuItem(
                     selected = itemSelected(index, item),
                     onClick = { onItemClick(index, item) },
                     modifier = modifier,
