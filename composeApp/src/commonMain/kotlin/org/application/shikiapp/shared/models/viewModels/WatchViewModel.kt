@@ -5,10 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import io.ktor.client.call.body
-import io.ktor.http.HttpStatusCode
+import io.ktor.http.isSuccess
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.application.shikiapp.shared.di.Preferences
 import org.application.shikiapp.shared.events.PlayerEvent
 import org.application.shikiapp.shared.models.data.NewRate
@@ -42,6 +44,8 @@ class WatchViewModel(saved: SavedStateHandle) : ViewModel() {
 
     private var videoJob: Job? = null
     private var watchJob: Job? = null
+    private val watchMutex = Mutex()
+    private var watchSession = 0L
     private var markedAsWatched = false
 
     fun selectSource(type: VideoSource) = _state.update {
@@ -63,8 +67,7 @@ class WatchViewModel(saved: SavedStateHandle) : ViewModel() {
                 isWatching = false,
                 isVideoLoading = false,
                 isVideoError = false,
-                videoUrl = null,
-                audioTrackIndex = null
+                videoUrl = null
             )
         }
     }
@@ -114,6 +117,7 @@ class WatchViewModel(saved: SavedStateHandle) : ViewModel() {
 
         videoJob?.cancel()
         cancelWatchTimer()
+        watchSession++
         markedAsWatched = false
 
         _state.update {
@@ -147,17 +151,9 @@ class WatchViewModel(saved: SavedStateHandle) : ViewModel() {
 
                 currentCoroutineContext().ensureActive()
 
-                _command.send(
-                    element = PlayerEvent.Command.LoadVideo(
-                        episodeModel = episode.copy(
-                            link = result.url,
-                            fallback = result.fallbackUrls,
-                            qualityList = qualityList,
-                            subtitles = subtitles,
-                            videoHeaders = result.headers
-                        )
-                    )
-                )
+                val audioTrack = episode.audioTrack?.match(result.audioTracks)
+                val playlist = result.copy(qualityList = qualityList, subtitles = subtitles)
+                _command.send(PlayerEvent.Command.LoadVideo(playlist, audioTrack))
 
                 _state.update {
                     it.copy(
@@ -165,8 +161,6 @@ class WatchViewModel(saved: SavedStateHandle) : ViewModel() {
                         qualityList = qualityList,
                         videoUrl = result.url,
                         fallbackUrls = result.fallbackUrls,
-                        audioTrackIndex = episode.audioIndex,
-                        subtitles = subtitles,
                         videoHeaders = result.headers,
                         currentQuality = qualityList.firstOrNull()
                     )
@@ -189,11 +183,11 @@ class WatchViewModel(saved: SavedStateHandle) : ViewModel() {
             return
         }
 
-        val voice = currentState.currentVoice ?: return
+        (val id, val episodes) = currentState.currentVoice ?: return
         if (currentState.isLib) {
-            loadAnimeLibVideo(voice.id)
+            loadAnimeLibVideo(id)
         } else {
-            val episode = voice.episodes.find { it.number == currentState.currentEpisode } ?: return
+            val episode = episodes.find { it.number == currentState.currentEpisode } ?: return
             loadVideo(episode)
         }
     }
@@ -208,8 +202,6 @@ class WatchViewModel(saved: SavedStateHandle) : ViewModel() {
                 isVideoError = false,
                 currentEpisode = null,
                 videoUrl = null,
-                audioTrackIndex = null,
-                subtitles = emptyList(),
                 qualityList = emptyList(),
                 fallbackUrls = emptyList(),
                 currentVoice = if (currentState.currentSource?.type == VideoSource.ANIMELIB) null
@@ -236,27 +228,15 @@ class WatchViewModel(saved: SavedStateHandle) : ViewModel() {
                             ?.let { VideoSourceData(VideoSource.AKSOR, it) }
                     }
 
+                    val yandexDef = async {
+                        YandexParser.instance.searchById(contentId) {
+                            kodikDef.awaitOrNull()?.firstOrNull { (it.kinopoiskId?.toLongOrNull() ?: 0) > 0 }
+                        }.takeIf { it.voices.isNotEmpty() }
+                    }
+
                     val kodikResult = kodikDef.awaitOrNull().orEmpty()
                     val firstItem = kodikResult.firstOrNull()
                     val targetSeason = firstItem?.lastSeason ?: 1
-
-                    val yandexDef = async {
-                        val item = kodikResult.firstOrNull { (it.kinopoiskId?.toLongOrNull() ?: 0) > 0 }
-                        val kinopoiskId = item?.kinopoiskId ?: return@async null
-                        val season = item.lastSeason ?: 1
-                        val seasonKey = season.toString()
-                        val episodeCount = kodikResult.maxOfOrNull { result ->
-                            if (result.kinopoiskId != kinopoiskId) return@maxOfOrNull 0
-
-                            result.seasons?.get(seasonKey)?.episodes?.keys
-                                ?.maxOfOrNull { it.toIntOrNull() ?: 0 }
-                                ?: result.lastEpisode ?: result.episodesCount ?: 0
-                        }?.takeIf { it > 0 }
-
-                        YandexParser.instance
-                            .searchById(kinopoiskId, season, episodeCount, item.type.endsWith("serial"))
-                            .takeIf { it.voices.isNotEmpty() }
-                    }
 
                     val collapsDef = async {
                         val imdbId = firstItem?.imdbId?.takeIf(String::isNotBlank) ?: return@async null
@@ -441,16 +421,29 @@ class WatchViewModel(saved: SavedStateHandle) : ViewModel() {
                 }
 
                 val result = parser.getPlaylistLink(parseUrl, newQuality)
+                currentCoroutineContext().ensureActive()
 
-                _command.send(PlayerEvent.Command.LoadQuality(result.url, result.headers))
+                val playlist = result.copy(
+                    qualityList = result.qualityList
+                        .ifEmpty { currentState.qualityList }
+                        .sortedDescending(),
+                    fallbackUrls = buildList(result.fallbackUrls.size) {
+                        for (url in result.fallbackUrls) {
+                            if (url != result.url && url !in this) {
+                                add(url)
+                            }
+                        }
+                    }
+                )
+
+                _command.send(PlayerEvent.Command.LoadQuality(playlist))
                 _state.update {
                     it.copy(
                         isVideoLoading = false,
-                        videoUrl = result.url,
-                        videoHeaders = result.headers,
-                        qualityList = result.qualityList
-                            .ifEmpty(it::qualityList)
-                            .sortedDescending()
+                        videoUrl = playlist.url,
+                        videoHeaders = playlist.headers,
+                        fallbackUrls = playlist.fallbackUrls,
+                        qualityList = playlist.qualityList
                     )
                 }
             } catch (e: CancellationException) {
@@ -506,33 +499,53 @@ class WatchViewModel(saved: SavedStateHandle) : ViewModel() {
     }
 
     private fun setEpisodeWatched() {
-        if (Preferences.token != null && Preferences.episodeAutoAdd.value) {
-            viewModelScope.launch {
-                try {
-                    val animeRate = Network.rates.getAnimeRate(contentId).firstOrNull()
+        val episode = currentState.currentEpisode ?: return
+        if (markedAsWatched || Preferences.token == null || !Preferences.episodeAutoAdd.value) return
 
-                    if (animeRate == null) {
-                        val newRate = Network.rates.createRate(
+        val session = watchSession
+        val userId = Preferences.userId.value
+        if (userId <= 0) return
+
+        fun isCurrent() = session == watchSession &&
+                currentState.currentEpisode == episode &&
+                userId == Preferences.userId.value &&
+                Preferences.token != null && Preferences.episodeAutoAdd.value
+
+        viewModelScope.launch {
+            watchMutex.withLock {
+                if (!isCurrent() || markedAsWatched) return@withLock
+
+                try {
+                    val rate = Network.rates.getAnimeRate(contentId, userId).firstOrNull()
+                    if (!isCurrent()) return@withLock
+
+                    val id = if (rate == null) {
+                        val response = Network.rates.createRate(
                             newRate = NewRate(
-                                userId = Preferences.userId.value,
+                                userId = userId,
                                 targetId = contentId.toLong(),
                                 targetType = "Anime"
                             )
                         )
-
-                        if (newRate.status == HttpStatusCode.Created) {
-                            val newRate = newRate.body<UserRate>()
-                            val response = Network.rates.increment(newRate.id)
-
-                            markedAsWatched = response.status == HttpStatusCode.OK
+                        if (!response.status.isSuccess()) return@withLock
+                        response.body<UserRate>().id
+                    } else {
+                        if (compareValues(rate.episodes, episode) >= 0) {
+                            markedAsWatched = true
+                            return@withLock
                         }
-                    } else if (compareValues(animeRate.episodes, currentState.currentEpisode) < 0) {
-                        val response = Network.rates.increment(animeRate.id)
-
-                        markedAsWatched = response.status == HttpStatusCode.OK
+                        rate.id
                     }
+
+                    if (!isCurrent()) return@withLock
+                    val response = Network.rates.increment(id)
+                    if (isCurrent()) {
+                        markedAsWatched = response.status.isSuccess()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
-                    markedAsWatched = false
+                    currentCoroutineContext().ensureActive()
                 }
             }
         }
@@ -544,13 +557,13 @@ class WatchViewModel(saved: SavedStateHandle) : ViewModel() {
 
         sources.forEach { source ->
             source.voices.forEach { voice ->
-                voice.episodes.forEach { episode ->
-                    if (episode.screenshot != null && !imageMap.containsKey(episode.number)) {
-                        imageMap[episode.number] = episode.screenshot
+                voice.episodes.forEach { (val number, val title, val screenshot) ->
+                    if (screenshot != null && !imageMap.containsKey(number)) {
+                        imageMap[number] = screenshot
                     }
 
-                    if (!episode.title.isNullOrBlank() && !titleMap.containsKey(episode.number)) {
-                        titleMap[episode.number] = episode.title
+                    if (!title.isNullOrBlank() && !titleMap.containsKey(number)) {
+                        titleMap[number] = title
                     }
                 }
             }
