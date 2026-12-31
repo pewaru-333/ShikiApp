@@ -19,15 +19,13 @@ import java.awt.Point
 import java.awt.Toolkit
 import java.awt.image.BufferedImage
 
-actual class VideoPlayerController : VideoPlayer() {
+actual class VideoPlayerController(internal val windowManager: WindowManager) : VideoPlayer() {
     private val player = DesktopPlayer()
     internal val frames: SharedFlow<Unit>
         field = MutableSharedFlow<Unit>(
             extraBufferCapacity = 1,
             onBufferOverflow = BufferOverflow.DROP_OLDEST
         )
-    internal var isFullscreen by mutableStateOf(false)
-        private set
 
     actual override val feature = object : VideoPlayerFeature {
         override val isTV = false
@@ -44,11 +42,10 @@ actual class VideoPlayerController : VideoPlayer() {
 
     actual override fun create() = player.create(Listener())
     actual override fun release() = player.close()
+    actual override fun onEpisodeChange() = player.stopEpisode()
 
     actual override fun onLoadVideo(url: String) {
-        state.isVideoEnded = false
-
-        if (player.isInitialized) player.load(url)
+        if (player.isActive) player.load(url)
         else onEvent(PlayerEvent.Error)
     }
 
@@ -60,10 +57,7 @@ actual class VideoPlayerController : VideoPlayer() {
         player.volume(volume)
     }
 
-    actual override fun onSetSpeed(speed: Float) {
-        updateSpeed(speed)
-        player.speed(speed)
-    }
+    actual override fun onSetSpeed(speed: Float) = player.speed(speed)
 
     actual override fun onSeek(millis: Float) = player.seek(millis)
     actual override fun onLoadAudioTrack(index: Int) = player.audio(index)
@@ -74,16 +68,16 @@ actual class VideoPlayerController : VideoPlayer() {
     internal fun resize(width: Int, height: Int) = player.resize(width, height)
     internal fun zoom(value: Boolean) = player.zoom(value)
 
-    internal fun toggleFullscreen() {
-        isFullscreen = !isFullscreen
-    }
+    internal fun toggleFullscreen() = windowManager.toggleFullscreen()
 
     private inner class Listener : DesktopPlayer.Listener {
         override fun options() = DesktopPlayer.Options(
             state.headers,
             state.subtitles,
             state.selectedSubtitlesTrack,
-            state.audioTrackIndex ?: -1,
+            state.audioTrack,
+            playWhenReady,
+            streamFormat,
             state.currentTime,
             state.volume,
             state.speed,
@@ -95,8 +89,16 @@ actual class VideoPlayerController : VideoPlayer() {
             state.isLoading = value.loading()
             state.isVideoEnded = value.ended()
             state.currentTime = value.position()
-            state.totalTime = value.duration()
-            state.bufferPercentage = value.buffered()
+            updateBuffer(value.buffered())
+
+            val speed = value.speed()
+            if (speed > 0f && speed != state.speed) {
+                updateSpeed(speed)
+            }
+
+            if (value.duration() > 0f || !value.loading()) {
+                state.totalTime = value.duration()
+            }
             if (value.height() > 0) {
                 state.currentQuality = value.height()
             }
@@ -106,8 +108,15 @@ actual class VideoPlayerController : VideoPlayer() {
             state.selectedSubtitlesTrack = name
         }
 
+        override fun onSubtitlesEmpty() {
+            state.subtitles = emptyList()
+            state.selectedSubtitlesTrack = null
+
+            controls.hideSubtitles()
+        }
+
         override fun onEvent(event: PlayerEvent) {
-            if (event == PlayerEvent.Error && player.isInitialized) {
+            if (event == PlayerEvent.Error && player.isActive) {
                 playNext()
                 return
             }
@@ -123,10 +132,11 @@ actual class VideoPlayerController : VideoPlayer() {
 
 @Composable
 actual fun rememberVideoPlayerController(onEvent: (PlayerEvent) -> Unit): VideoPlayerController {
+    val windowManager = LocalWindowManager.current
     val currentEvent by rememberUpdatedState(onEvent)
 
-    return remember {
-        VideoPlayerController().apply {
+    return remember(windowManager) {
+        VideoPlayerController(windowManager).apply {
             eventListener = { currentEvent(it) }
         }
     }
@@ -134,20 +144,12 @@ actual fun rememberVideoPlayerController(onEvent: (PlayerEvent) -> Unit): VideoP
 
 @Composable
 actual fun VideoPlayer(controller: VideoPlayerController, modifier: Modifier) {
-    val windowManager = LocalWindowManager.current
-
     LaunchedEffect(controller, controller.state.isZoomed) {
         controller.zoom(controller.state.isZoomed)
     }
 
-    LaunchedEffect(controller.isFullscreen) {
-        if (controller.isFullscreen != windowManager.isFullscreen) {
-            windowManager.toggleFullscreen()
-        }
-    }
-
-    DisposableEffect(controller, windowManager) {
-        onDispose { windowManager.exitFullscreen() }
+    DisposableEffect(controller) {
+        onDispose { controller.windowManager.exitFullscreen() }
     }
 
     Spacer(
