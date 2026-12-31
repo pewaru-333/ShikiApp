@@ -1,9 +1,6 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class,
-    ExperimentalFoundationStyleApi::class
-)
-
 package org.application.shikiapp.shared.ui.templates
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
@@ -13,35 +10,39 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.style.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.*
-import androidx.compose.material3.MaterialTheme.LocalMaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -53,155 +54,380 @@ import org.application.shikiapp.shared.di.Preferences
 import org.application.shikiapp.shared.models.ui.Comment
 import org.application.shikiapp.shared.ui.theme.Icons
 import org.application.shikiapp.shared.utils.extensions.flattenText
+import org.application.shikiapp.shared.utils.extensions.getLastMessage
 import org.application.shikiapp.shared.utils.navigation.Screen
+import org.application.shikiapp.shared.utils.ui.CommentAction
 import org.application.shikiapp.shared.utils.ui.CommentListState
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import shikiapp.composeapp.generated.resources.*
 
 @Composable
-private fun Comment(
+internal fun Comment(
     comment: Comment,
-    onEditClick: () -> Unit,
-    onDeleteClick: () -> Unit,
-    onNavigate: (Screen) -> Unit
+    onNavigate: (Screen) -> Unit,
+    onEditClick: (() -> Unit)? = null,
+    onDeleteClick: (() -> Unit)? = null,
+    onReply: (() -> Unit)? = null
 ) {
-    val density = LocalDensity.current
+    val canEdit = comment.canBeEdited && onEditClick != null && onDeleteClick != null
+    val hasMenu = canEdit || onReply != null
 
+    var header by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var showMenu by remember { mutableStateOf(false) }
-    var touchOffset by remember { mutableStateOf(DpOffset.Zero) }
+    var menuOffset by remember { mutableIntStateOf(0) }
+    val inset = 8.dp
+    val haptics = LocalHapticFeedback.current
 
-    Box(
+    fun openPopup(pressY: Int = 0) {
+        val anchor = header
+        menuOffset = if (anchor == null || !anchor.isAttached || !anchor.boundsInWindow().isEmpty) 0
+        else pressY - anchor.size.height
+
+        showMenu = true
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(false, PointerEventPass.Initial)
-
-                    touchOffset = with(density) {
-                        DpOffset(down.position.x.toDp(), down.position.y.toDp())
+            .semantics {
+                if (hasMenu) {
+                    onLongClick {
+                        openPopup()
+                        true
                     }
-
-                    waitForUpOrCancellation(PointerEventPass.Initial)
                 }
             }
-            .combinedClickable(
-                enabled = comment.canBeEdited,
-                onLongClick = { showMenu = true },
-                onClick = {}
-            )
+            .pointerInput(hasMenu, haptics) {
+                if (!hasMenu) return@pointerInput
+
+                detectTapGestures(
+                    onLongPress = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        openPopup(it.y.toInt() - inset.roundToPx())
+                    }
+                )
+            }
+            .padding(inset, inset, inset, 12.dp)
     ) {
-        Column(
-            modifier = Modifier.styleable {
-                fillWidth()
-                contentPadding(16.dp, 12.dp)
-            }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .onPlaced { header = it }
+                .clip(MaterialTheme.shapes.medium)
+                .combinedClickable(
+                    onClick = { onNavigate(Screen.User(comment.userId)) },
+                    onLongClick = if (!hasMenu) null else { { openPopup() } }
+                )
+                .padding(8.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .styleable {
-                        fillWidth()
-                        clip()
-                        shape(LocalMaterialTheme.currentValue.shapes.small)
+            CircleContentImage(comment.userAvatar, Modifier.size(40.dp))
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = comment.userNickname,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = comment.createdAt,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (comment.isOfftopic) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = MaterialTheme.shapes.extraSmall
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.text_offtopic),
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(6.dp, 2.dp)
+                        )
                     }
-                    .combinedClickable(
-                        onClick = { onNavigate(Screen.User(comment.userId)) },
-                        onLongClick = {
-                            if (comment.canBeEdited) {
-                                showMenu = true
-                            }
-                        }
-                    )
-                    .styleable { contentPadding(4.dp) }
-            ) {
-                CircleContentImage(comment.userAvatar, Modifier.size(40.dp))
-
-                Spacer(Modifier.width(12.dp))
-
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = comment.userNickname,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    )
-                    Text(
-                        text = comment.createdAt,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (comment.isOfftopic) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            shape = MaterialTheme.shapes.extraSmall
-                        ) {
-                            Text(
-                                text = stringResource(Res.string.text_offtopic),
-                                modifier = Modifier.padding(6.dp, 2.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer
-                                )
-                            )
-                        }
-                    }
-
-                    comment.type?.let {
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = MaterialTheme.shapes.extraSmall
-                        ) {
-                            Text(
-                                text = it,
-                                modifier = Modifier.padding(6.dp, 2.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            )
-                        }
+                comment.type?.let {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = MaterialTheme.shapes.extraSmall
+                    ) {
+                        Text(
+                            text = it,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(6.dp, 2.dp)
+                        )
                     }
                 }
             }
-
-            Spacer(Modifier.height(8.dp))
-
-            HtmlContent(comment.commentContent)
         }
 
-        Box(Modifier.size(0.dp)) { // без этого иногда меню появляется где угодно
+        Box(Modifier.offset { IntOffset(0, menuOffset) }) {
             DropdownMenuPopup(
                 expanded = showMenu,
                 onDismissRequest = { showMenu = false },
-                offset = touchOffset,
+                popupPositionProvider = MenuDefaults.rememberDropdownMenuPopupPositionProvider(
+                    dropdownMenuAnchorPosition = MenuAnchorPosition.Below,
+                    offset = DpOffset(12.dp, 0.dp)
+                ),
                 content = {
+                    val count = if (onReply == null) 2
+                    else if (canEdit) 3
+                    else 1
+
+                    @Composable
+                    fun LocalDropdownMenuItem(
+                        text: StringResource,
+                        leadingIcon: ImageVector,
+                        shape: MenuItemShapes,
+                        onClick: () -> Unit
+                    ) {
+                        DropdownMenuItem(
+                            shape = shape.shape,
+                            text = { Text(stringResource(text)) },
+                            leadingIcon = { VectorIcon(leadingIcon) },
+                            onClick = {
+                                showMenu = false
+                                onClick()
+                            }
+                        )
+                    }
+
                     DropdownMenuGroup(
                         shapes = MenuDefaults.groupShape(0, 1),
                         containerColor = MenuDefaults.groupVibrantContainerColor
                     ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(Res.string.text_change)) },
-                            trailingIcon = { VectorIcon(Icons.Edit) },
-                            onClick = {
-                                showMenu = false
-                                onEditClick()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(Res.string.text_delete)) },
-                            trailingIcon = { VectorIcon(Icons.Trash) },
-                            onClick = {
-                                showMenu = false
-                                onDeleteClick()
-                            }
-                        )
+                        if (onReply != null) {
+                            LocalDropdownMenuItem(
+                                text = Res.string.text_reply,
+                                leadingIcon = Icons.Reply,
+                                shape = MenuDefaults.itemShape(0, count),
+                                onClick = onReply
+                            )
+                        }
+
+                        if (canEdit) {
+                            LocalDropdownMenuItem(
+                                text = Res.string.text_change,
+                                leadingIcon = Icons.Edit,
+                                shape = MenuDefaults.itemShape(count - 2, count),
+                                onClick = onEditClick
+                            )
+                            LocalDropdownMenuItem(
+                                text = Res.string.text_delete,
+                                leadingIcon = Icons.Trash,
+                                shape = MenuDefaults.itemShape(count - 1, count),
+                                onClick = onDeleteClick
+                            )
+                        }
                     }
                 }
             )
+        }
+
+        Box(
+            content = { HtmlContent(comment.commentContent) },
+            modifier = Modifier.padding(
+                start = 8.dp,
+                top = 4.dp,
+                end = 8.dp
+            )
+        )
+    }
+}
+
+@Composable
+internal fun CommentError(visible: Boolean, onDismiss: () -> Unit, trigger: Long = 0L) =
+    AnimatedVisibility(visible) {
+        var progress by remember { mutableFloatStateOf(0f) }
+
+        LaunchedEffect(visible, trigger) {
+            if (!visible) return@LaunchedEffect
+
+            animate(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 3000, easing = LinearEasing),
+                block = { value, _ -> progress = value }
+            )
+            onDismiss()
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp)
+                .background(MaterialTheme.colorScheme.errorContainer)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp, 8.dp)
+            ) {
+                VectorIcon(
+                    imageVector = Icons.Close,
+                    tint = MaterialTheme.colorScheme.onErrorContainer
+                )
+                Text(
+                    text = stringResource(Res.string.text_error_comment_create),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.error,
+                trackColor = MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
+            )
+        }
+    }
+
+@Composable
+internal fun CommentInput(
+    input: TextFieldState,
+    focusRequester: FocusRequester,
+    action: CommentAction?,
+    isSending: Boolean,
+    isOfftopic: Boolean = false,
+    onToggleOfftopic: (() -> Unit)? = null,
+    onCancel: (() -> Unit)? = null,
+    onSend: () -> Unit
+) {
+    AnimatedContent(action) { current ->
+        if (current == null) return@AnimatedContent
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                .padding(12.dp, 6.dp)
+        ) {
+            VectorIcon(
+                imageVector = if (current is CommentAction.Edit) Icons.Edit else Icons.Reply,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+
+            Spacer(Modifier.width(8.dp))
+
+            Text(
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelMedium,
+                text = when (current) {
+                    is CommentAction.Edit -> stringResource(Res.string.text_editing)
+                    is CommentAction.Reply -> stringResource(Res.string.text_reply_to, current.comment.userNickname)
+                }
+            )
+            if (onCancel != null) {
+                IconButton(
+                    modifier = Modifier.size(24.dp),
+                    enabled = !isSending,
+                    onClick = onCancel,
+                    content = { VectorIcon(Icons.Close) }
+                )
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        BasicTextField(
+            state = input,
+            readOnly = isSending,
+            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = ImeAction.Default
+            ),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                color = MaterialTheme.colorScheme.onSurface
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester),
+            decorator = { innerTextField ->
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(16.dp, 12.dp, 8.dp, 12.dp)
+                    ) {
+                        if (input.text.isEmpty()) {
+                            Text(
+                                text = stringResource(Res.string.text_enter_message),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            )
+                        }
+                        innerTextField()
+                    }
+
+                    if (onToggleOfftopic != null) {
+                        Text(
+                            text = stringResource(Res.string.text_offtopic),
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isOfftopic) MaterialTheme.colorScheme.tertiary
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier
+                                .padding(end = 12.dp, bottom = 12.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = !isSending, onClick = onToggleOfftopic)
+                                .padding(4.dp)
+                        )
+                    }
+                }
+            }
+        )
+
+        Spacer(Modifier.width(8.dp))
+
+        FilledIconButton(
+            onClick = onSend,
+            enabled = !isSending && input.text.isNotBlank(),
+            modifier = Modifier.size(48.dp),
+            shape = CircleShape,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        ) {
+            if (isSending) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = LocalContentColor.current
+                )
+            } else {
+                VectorIcon(if (action is CommentAction.Edit) Icons.Check else Icons.Send)
+            }
         }
     }
 }
@@ -229,25 +455,22 @@ fun Comments(
         onBackCompleted = onHide
     )
 
-    var isOfftopic by remember { mutableStateOf(false) }
-    var editComment by remember { mutableStateOf<Comment?>(null) }
+    val canShow = list.loadState.refresh !is LoadState.Error && Preferences.token != null && canSend
+    val action = state.action
     var deleteComment by remember { mutableStateOf<Comment?>(null) }
 
     Box(
         contentAlignment = Alignment.CenterEnd,
         modifier = Modifier
-            .styleable {
-                fillSize()
-                background(Color.Black.copy(alpha = 0.4f))
-            }
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.4f))
             .clickable(enabled = false) {}
     ) {
         Scaffold(
-            modifier = Modifier.styleable {
-                fillHeight()
-                maxWidth(480.dp)
-                fillWidth()
-            },
+            modifier = Modifier
+                .fillMaxHeight()
+                .widthIn(max = 480.dp)
+                .fillMaxWidth(),
             topBar = {
                 TopAppBar(
                     title = { Text(stringResource(Res.string.text_comments)) },
@@ -257,10 +480,9 @@ fun Comments(
             }
         ) { values ->
             Column(
-                modifier = Modifier.styleable {
-                    fillSize()
-                    contentPadding(values)
-                }
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(values)
                     .consumeWindowInsets(values)
                     .imePadding()
             ) {
@@ -276,17 +498,12 @@ fun Comments(
                                 Comment(
                                     comment = comment,
                                     onNavigate = onNavigate,
-                                    onEditClick = {
-                                        editComment = comment
-                                        isOfftopic = comment.isOfftopic
-
-                                        state.textFieldState.edit {
-                                            replace(0, length, comment.commentContent?.flattenText().orEmpty())
-                                        }
-                                        state.focusRequester.requestFocus()
+                                    onDeleteClick = { deleteComment = comment },
+                                    onEditClick = if (!canShow || isSending) null else {
+                                        { state.setAction(CommentAction.Edit(comment)) }
                                     },
-                                    onDeleteClick = {
-                                        deleteComment = comment
+                                    onReply = if (!canShow || isSending) null else {
+                                        { state.setAction(CommentAction.Reply(comment)) }
                                     }
                                 )
 
@@ -314,236 +531,61 @@ fun Comments(
                     }
                 }
 
-                if (list.loadState.refresh !is LoadState.Error && Preferences.token != null && canSend) {
+                if (canShow) {
                     HorizontalDivider()
 
                     Column(
-                        modifier = Modifier.styleable {
-                            fillWidth()
-                            background(LocalMaterialTheme.currentValue.colorScheme.surface)
-                            contentPadding(8.dp)
-                        }
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(8.dp)
                     ) {
-                        AnimatedVisibility(state.errorTrigger > 0L) {
-                            var progress by remember { mutableFloatStateOf(1f) }
+                        CommentError(
+                            visible = state.errorTrigger > 0L,
+                            onDismiss = state::hideError,
+                            trigger = state.errorTrigger
+                        )
 
-                            LaunchedEffect(state.errorTrigger) {
-                                if (state.errorTrigger > 0L) {
-                                    progress = 0f
-                                    animate(
-                                        initialValue = 0f,
-                                        targetValue = 1f,
-                                        animationSpec = tween(durationMillis = 3000, easing = LinearEasing),
-                                        block = { value, _ -> progress = value }
-                                    )
-                                    state.hideError()
+                        CommentInput(
+                            input = state.textFieldState,
+                            focusRequester = state.focusRequester,
+                            action = action,
+                            isSending = isSending,
+                            isOfftopic = state.isOfftopic,
+                            onToggleOfftopic = { state.isOfftopic = !state.isOfftopic },
+                            onCancel = { state.setAction(null) },
+                            onSend = {
+                                val text = state.textFieldState.text.toString()
+                                when (action) {
+                                    is CommentAction.Edit -> onUpdateComment(action.comment.id, text, state.isOfftopic != action.comment.isOfftopic)
+                                    is CommentAction.Reply -> onCreateComment(action.comment.replyBody(text), state.isOfftopic)
+                                    null -> onCreateComment(text, state.isOfftopic)
                                 }
                             }
-
-                            Column(
-                                modifier = Modifier.styleable {
-                                    fillWidth()
-                                    contentPaddingBottom(8.dp)
-                                    clip()
-                                    background(LocalMaterialTheme.currentValue.colorScheme.errorContainer)
-                                }
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.styleable {
-                                        fillWidth()
-                                        contentPadding(16.dp, 8.dp)
-                                    }
-                                ) {
-                                    VectorIcon(
-                                        imageVector = Icons.Close,
-                                        tint = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                    Text(
-                                        text = stringResource(Res.string.text_error_comment_create),
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            color = MaterialTheme.colorScheme.onErrorContainer
-                                        )
-                                    )
-                                }
-                                LinearProgressIndicator(
-                                    progress = { progress },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    trackColor = MaterialTheme.colorScheme.onError
-                                )
-                            }
-                        }
-
-                        AnimatedVisibility(editComment != null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.styleable {
-                                    fillWidth()
-                                    externalPaddingBottom(8.dp)
-
-                                    clip()
-                                    shape(RoundedCornerShape(16.dp))
-
-                                    background(LocalMaterialTheme.currentValue.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-
-                                    contentPadding(12.dp, 6.dp)
-                                }
-                            ) {
-                                VectorIcon(
-                                    imageVector = Icons.Edit,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-
-                                Spacer(Modifier.width(8.dp))
-
-                                Text(
-                                    text = stringResource(Res.string.text_editing),
-                                    modifier = Modifier.weight(1f),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                                IconButton(
-                                    modifier = Modifier.size(24.dp),
-                                    content = { VectorIcon(Icons.Close) },
-                                    onClick = {
-                                        editComment = null
-                                        isOfftopic = false
-                                        state.textFieldState.clearText()
-                                    }
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Bottom
-                        ) {
-                            BasicTextField(
-                                state = state.textFieldState,
-                                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
-                                keyboardOptions = KeyboardOptions(
-                                    capitalization = KeyboardCapitalization.Sentences,
-                                    imeAction = ImeAction.Default
-                                ),
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                    color = MaterialTheme.colorScheme.onSurface
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .focusRequester(state.focusRequester),
-                                decorator = { innerTextField ->
-                                    Row(
-                                        verticalAlignment = Alignment.Bottom,
-                                        modifier = Modifier.styleable {
-                                            fillWidth()
-
-                                            clip()
-                                            shape(RoundedCornerShape(24.dp))
-
-                                            background(LocalMaterialTheme.currentValue.colorScheme.surfaceVariant)
-                                        }
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .padding(16.dp, 12.dp, 8.dp, 12.dp)
-                                        ) {
-                                            if (state.textFieldState.text.isEmpty()) {
-                                                Text(
-                                                    text = stringResource(Res.string.text_enter_message),
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                                )
-                                            }
-                                            innerTextField()
-                                        }
-
-                                        Text(
-                                            text = stringResource(Res.string.text_offtopic).uppercase(),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = if (isOfftopic) MaterialTheme.colorScheme.tertiary
-                                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                            modifier = Modifier
-                                                .padding(end = 12.dp, bottom = 12.dp)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .clickable { isOfftopic = !isOfftopic }
-                                                .padding(4.dp)
-                                        )
-                                    }
-                                }
-                            )
-
-                            Spacer(Modifier.width(8.dp))
-
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .styleable {
-                                        size(48.dp)
-                                        clip()
-                                        shape(CircleShape)
-
-                                        background(
-                                            color = if (state.textFieldState.text.isNotBlank() && !isSending)
-                                                LocalMaterialTheme.currentValue.colorScheme.primary
-                                            else
-                                                LocalMaterialTheme.currentValue.colorScheme.surfaceVariant
-                                        )
-                                    }
-                                    .clickable(
-                                        enabled = state.textFieldState.text.isNotBlank() && !isSending,
-                                        onClick = {
-                                            val text = state.textFieldState.text.toString()
-
-                                            editComment?.let {
-                                                onUpdateComment(it.id, text, isOfftopic != it.isOfftopic)
-                                            } ?: onCreateComment(text, isOfftopic)
-
-                                            state.textFieldState.clearText()
-                                            editComment = null
-                                            isOfftopic = false
-                                        }
-                                    )
-                            ) {
-                                if (isSending) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                } else {
-                                    VectorIcon(
-                                        imageVector = if (editComment != null) Icons.Check else Icons.Send,
-                                        tint = if (state.textFieldState.text.isNotBlank()) MaterialTheme.colorScheme.onPrimary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
+                        )
                     }
                 }
             }
         }
     }
 
-    deleteComment?.let {
+    deleteComment?.let { (val id, val commentContent) ->
         AlertDialog(
             onDismissRequest = { deleteComment = null },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(Res.string.text_sure_to_delete_comment))
-                    Text(
-                        maxLines = 5,
-                        text = it.commentContent?.flattenText().orEmpty(),
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontStyle = FontStyle.Italic
+                    val content = commentContent.orEmpty()
+                    val preview = content.flattenText().ifBlank { content.getLastMessage().asComposableString() }
+
+                    if (preview.isNotBlank()) {
+                        Text(
+                            maxLines = 5,
+                            text = preview,
+                            fontStyle = FontStyle.Italic,
+                            style = MaterialTheme.typography.bodyLarge
                         )
-                    )
+                    }
                 }
             },
             dismissButton = {
@@ -556,16 +598,8 @@ fun Comments(
                 TextButton(
                     content = { Text(stringResource(Res.string.text_confirm)) },
                     onClick = {
-                        onDeleteComment(it.id)
+                        onDeleteComment(id)
                         deleteComment = null
-
-                        editComment?.let { oldComment ->
-                            if (oldComment.id == it.id) {
-                                editComment = null
-                                isOfftopic = false
-                                state.textFieldState.clearText()
-                            }
-                        }
                     }
                 )
             }
