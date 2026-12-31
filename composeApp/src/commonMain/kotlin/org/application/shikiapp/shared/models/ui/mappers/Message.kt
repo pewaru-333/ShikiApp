@@ -1,8 +1,6 @@
 package org.application.shikiapp.shared.models.ui.mappers
 
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import org.application.shikiapp.shared.di.Preferences
 import org.application.shikiapp.shared.models.data.AnimeBasic
 import org.application.shikiapp.shared.models.data.FullMessage
@@ -44,6 +42,10 @@ fun FullMessage.toDialogMessage() = Dialog(
 )
 
 fun FullMessage.toNewsMessage(): Message {
+    val commentId = if (linkedType == "Comment") {
+        ((linked as? JsonObject)?.get("id") as? JsonPrimitive)?.longOrNull
+    } else null
+
     val anime = try {
         if (linked == null || !(linkedType == "Topic" || linkedType == "Anime")) null
         else if (linked.jsonObject["type"]?.jsonPrimitive?.content?.startsWith("Topic") == true) null
@@ -62,6 +64,7 @@ fun FullMessage.toNewsMessage(): Message {
         to = to,
         createdAt = Formatter.convertDate(createdAt),
         isDeleting = AsyncData.Success(false),
-        isBroadcast = kind == "ClubBroadcast"
+        isBroadcast = kind == "ClubBroadcast",
+        commentId = commentId
     )
 }

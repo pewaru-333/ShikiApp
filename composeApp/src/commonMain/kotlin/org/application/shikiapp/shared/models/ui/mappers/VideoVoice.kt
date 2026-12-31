@@ -1,5 +1,6 @@
 package org.application.shikiapp.shared.models.ui.mappers
 
+import org.application.shikiapp.shared.models.ui.AudioTrack
 import org.application.shikiapp.shared.models.ui.EpisodeModel
 import org.application.shikiapp.shared.models.ui.VideoVoice
 import org.application.shikiapp.shared.network.parser.*
@@ -11,8 +12,8 @@ import shikiapp.composeapp.generated.resources.text_quality_adaptive
 fun KodikResultItem.toVideoVoice(): VideoVoice {
     val mappedEpisodes = mutableListOf<EpisodeModel>()
 
-    seasons?.forEach { (_, season) ->
-        season.episodes.forEach { (episodeString, data) ->
+    seasons?.forEach { [_, season] ->
+        season.episodes.forEach { [episodeString, data] ->
             val epNum = episodeString.toIntOrNull() ?: return@forEach
 
             mappedEpisodes.add(
@@ -56,7 +57,7 @@ fun CollapsTitleDetails.toVideoVoices(targetSeason: Int): List<VideoVoice> {
             val movieEpisode = EpisodeModel(
                 number = 1,
                 link = iframeUrl,
-                audioIndex = index,
+                audioTrack = AudioTrack(index, voiceName),
                 screenshot = poster
             )
 
@@ -84,7 +85,7 @@ fun CollapsTitleDetails.toVideoVoices(targetSeason: Int): List<VideoVoice> {
                 number = episode.episode,
                 link = episode.iframeUrl,
                 title = episode.name?.trim()?.takeIf(String::isNotEmpty),
-                audioIndex = trackIndex,
+                audioTrack = AudioTrack(trackIndex, voiceName),
                 screenshot = episode.iframePoster
             )
         }

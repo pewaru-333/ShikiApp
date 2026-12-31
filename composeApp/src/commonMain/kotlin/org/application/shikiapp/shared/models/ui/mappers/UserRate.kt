@@ -1,6 +1,6 @@
 package org.application.shikiapp.shared.models.ui.mappers
 
-import org.application.shikiapp.shared.models.data.BaseRate
+import org.application.shikiapp.shared.models.data.UserRateItem
 import org.application.shikiapp.shared.models.ui.UserRate
 import org.application.shikiapp.shared.utils.BLANK
 import org.application.shikiapp.shared.utils.enums.Kind
@@ -11,7 +11,7 @@ import org.application.shikiapp.shared.utils.ui.Formatter
 import kotlin.time.Instant
 
 
-fun BaseRate.mapper(): UserRate {
+fun UserRateItem.mapper(): UserRate {
     val content = anime ?: manga
     val contentId = content?.id ?: 0L
 

@@ -1,18 +1,17 @@
 package org.application.shikiapp.shared.models.ui.mappers
 
-import androidx.paging.PagingData
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.application.shikiapp.shared.models.data.Club
 import org.application.shikiapp.shared.models.data.ClubImages
-import org.application.shikiapp.shared.models.ui.Comment
 import org.application.shikiapp.shared.models.ui.list.BasicContent
 import org.application.shikiapp.shared.utils.ui.HtmlParser
 
-fun Club.mapper(comments: Flow<PagingData<Comment>>) = org.application.shikiapp.shared.models.ui.Club(
+suspend fun Club.mapper() = org.application.shikiapp.shared.models.ui.Club(
     name = name,
     image = logo.original,
-    description = HtmlParser.parseComment(descriptionHtml.orEmpty()),
-    comments = comments,
+    description = withContext(Dispatchers.Default) { HtmlParser.parseComment(descriptionHtml.orEmpty()) },
+    mainTopicId = mainTopicId?.takeIf { it > 0L },
     isCensored = isCensored,
     joinPolicy = joinPolicy,
     commentPolicy = commentPolicy

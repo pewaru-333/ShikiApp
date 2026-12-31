@@ -1,8 +1,7 @@
 package org.application.shikiapp.shared.models.ui.mappers
 
-import org.application.shikiapp.generated.common.AnimeAiringQuery
 import org.application.shikiapp.generated.common.AnimeListQuery
-import org.application.shikiapp.generated.common.AnimeRandomQuery
+import org.application.shikiapp.generated.common.CalendarAnimeQuery
 import org.application.shikiapp.generated.common.fragment.Link
 import org.application.shikiapp.shared.models.data.AnimeBasic
 import org.application.shikiapp.shared.models.data.BasicInfo
@@ -45,7 +44,7 @@ fun AnimeListQuery.Data.Anime.mapper() = Content(
     score = score?.let(Formatter::convertScore)
 )
 
-fun AnimeAiringQuery.Data.Anime.mapper() = Content(
+fun CalendarAnimeQuery.Data.Trending.mapper() = Content(
     id = id,
     title = russian.takeUnless(String?::isNullOrEmpty) ?: name,
     poster = Formatter.replaceMissingAnimePoster(poster?.mainUrl, id),
@@ -55,7 +54,7 @@ fun AnimeAiringQuery.Data.Anime.mapper() = Content(
     status = Status.ONGOING
 )
 
-fun AnimeRandomQuery.Data.Anime.mapper() = Content(
+fun CalendarAnimeQuery.Data.Random.mapper() = Content(
     id = id,
     title = russian.takeUnless(String?::isNullOrEmpty) ?: name,
     poster = Formatter.replaceMissingAnimePoster(poster?.mainUrl, id),
@@ -97,24 +96,24 @@ fun Franchise.toMappedList(): List<Pair<RelationKind, List<org.application.shiki
     return nodes
         .asSequence()
         .filter { it.id != currentId }
-        .map { node ->
-            val finalRelation = relativeRelations[node.id] ?: RelationKind.OTHER
-            val linkedType = if ("/animes" in node.url) LinkedType.ANIME else LinkedType.MANGA
+        .map { (val id, val name, val imageUrl, val url, val year, val kind) ->
+            val finalRelation = relativeRelations[id] ?: RelationKind.OTHER
+            val linkedType = if ("/animes" in url) LinkedType.ANIME else LinkedType.MANGA
 
             org.application.shikiapp.shared.models.ui.Franchise(
-                id = node.id.toString(),
-                title = node.name,
-                poster = if (linkedType != LinkedType.ANIME) node.imageUrl
-                else Formatter.replaceMissingAnimePoster(node.imageUrl, node.id),
-                year = Formatter.getSeason(node.year, node.kind),
-                kind = Enum.safeValueOf<Kind>(node.kind),
+                id = id.toString(),
+                title = name,
+                poster = if (linkedType != LinkedType.ANIME) imageUrl
+                else Formatter.replaceMissingAnimePoster(imageUrl, id),
+                year = Formatter.getSeason(year, kind),
+                kind = Enum.safeValueOf<Kind>(kind),
                 relationType = finalRelation,
                 linkedType = linkedType
             )
         }
         .groupBy { it.relationType }
         .toList()
-        .sortedBy { (relation, _) -> relation.order }
+        .sortedBy { [relation, _] -> relation.order }
         .toList()
 }
 
