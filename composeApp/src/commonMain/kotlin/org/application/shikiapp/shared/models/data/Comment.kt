@@ -12,11 +12,11 @@ class Comment {
     @SerialName("user_id")
     val userId: Long = 0L
 
-//    @SerialName("commentable_id")
-//    val commentableId: Long = 0L
-//
-//    @SerialName("commentable_type")
-//    val commentableType: String = BLANK
+    @SerialName("commentable_id")
+    val commentableId: Long = 0L
+
+    @SerialName("commentable_type")
+    val commentableType: String = BLANK
 
     @SerialName("body")
     val body: String = BLANK

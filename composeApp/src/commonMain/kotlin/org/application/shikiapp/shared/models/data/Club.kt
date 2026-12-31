@@ -25,7 +25,7 @@ class Club : ClubBasic() {
 //    val threadId: Long = 0L
 
     @SerialName("topic_id")
-    val topicId: Long = 0L
+    val mainTopicId: Long? = null
 
     @SerialName("user_role")
     val userRole: String? = null
