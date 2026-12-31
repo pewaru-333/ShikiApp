@@ -6,7 +6,10 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
@@ -136,6 +139,14 @@ fun ContentList(
     onItemClick: (id: String, kind: Kind?) -> Unit,
     onImageClick: (String?) -> Unit = {}
 ) {
+    fun BasicContent.navigate() {
+        when (this) {
+            is History -> if (!contentId.isNullOrEmpty()) onItemClick(contentId, kind)
+            is Content -> if (id.isNotEmpty()) onItemClick(id, kind)
+            else -> if (id.isNotEmpty()) onItemClick(id, null)
+        }
+    }
+
     BoxWithConstraints(modifier.fillMaxSize()) {
         val userMinSize = when {
             maxWidth >= 840.dp -> 120.dp
@@ -149,11 +160,11 @@ fun ContentList(
             else -> 116.dp
         }
 
-        if (source.isLoadingRefresh) {
+        if (source.itemCount == 0 && source.refresh is LoadState.Loading) {
             LoadingScreen()
             return@BoxWithConstraints
         }
-        if (source.isError) {
+        if (source.itemCount == 0 && source.refresh is LoadState.Error) {
             ErrorScreen(onRetry = source.onRetry)
             return@BoxWithConstraints
         }
@@ -192,7 +203,7 @@ fun ContentList(
                         }
                     }
 
-                    appendLoadState(source) { GridItemSpan(maxLineSpan) }
+                    appendLoadState(source)
                 }
             }
 
@@ -225,6 +236,7 @@ fun ContentList(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 96.dp)
                                     .wrapContentHeight()
                                     .clip(MaterialTheme.shapes.small)
                                     .clickable { onImageClick(item.poster) }
@@ -244,9 +256,6 @@ fun ContentList(
                                 val content = item as? Content
                                 val history = item as? History
 
-                                val navId = history?.contentId ?: item.id
-                                val navKind = history?.kind ?: content?.kind
-
                                 MediaListItem(
                                     title = item.title,
                                     poster = item.poster,
@@ -256,11 +265,7 @@ fun ContentList(
                                     kind = content?.kind,
                                     date = history?.date,
                                     season = content?.season?.asComposableString()?.takeIf(String::isNotEmpty),
-                                    onClick = {
-                                        if (navId.isNotEmpty()) {
-                                            onItemClick(navId, navKind)
-                                        }
-                                    }
+                                    onClick = { item.navigate() }
                                 )
                             }
                         }
@@ -294,9 +299,6 @@ fun ContentList(
                                 val content = item as? Content
                                 val history = item as? History
 
-                                val navId = history?.contentId ?: item.id
-                                val navKind = history?.kind ?: content?.kind
-
                                 val season = content?.season?.asComposableString()?.substringAfterLast(' ')
                                 val kindName = content?.kind?.let { stringResource(it.title) }
                                 val kindSeason = if (kindName != null && season != null) {
@@ -313,11 +315,7 @@ fun ContentList(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(4.dp),
-                                    onClick = {
-                                        if (navId.isNotEmpty()) {
-                                            onItemClick(navId, navKind)
-                                        }
-                                    },
+                                    onClick = { item.navigate() },
                                     subtitleContent = {
                                         if (!kindSeason.isNullOrEmpty()) {
                                             Text(
@@ -339,10 +337,28 @@ fun ContentList(
                             }
                         }
 
-                        appendLoadState(source) { GridItemSpan(maxLineSpan) }
+                        appendLoadState(source)
                     }
                 }
             }
+        }
+
+        if (source.itemCount > 0 && source.refresh is LoadState.Error) {
+            val snackbar = remember(::SnackbarHostState)
+            val message = stringResource(Res.string.text_error_loading)
+            val retry = stringResource(Res.string.text_try_again)
+
+            LaunchedEffect(source.refresh) {
+                val result = snackbar.showSnackbar(message, retry, true)
+                if (result == SnackbarResult.ActionPerformed) source.onRetry()
+            }
+
+            SnackbarHost(
+                hostState = snackbar,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(contentPadding)
+            )
         }
     }
 }
@@ -356,7 +372,13 @@ fun Description(description: AnnotatedString, withDivider: Boolean = true) {
         if (hasSpoiler) description.substringBefore("спойлер") else description
     }
     val spoilerText = remember(description, hasSpoiler) {
-        if (hasSpoiler) description.substringAfter("спойлер") else AnnotatedString(BLANK)
+        if (hasSpoiler) {
+            val text = description.substringAfter("спойлер")
+            val start = text.indexOfFirst { !it.isWhitespace() }
+            text.subSequence(if (start < 0) text.length else start, text.length)
+        } else {
+            AnnotatedString(BLANK)
+        }
     }
 
     var hasOverflow by remember { mutableStateOf(false) }
@@ -426,7 +448,7 @@ fun Description(description: AnnotatedString, withDivider: Boolean = true) {
                 AnimatedVisibility(isVisible) {
                     Column(Modifier.padding(top = 8.dp)) {
                         Text(
-                            text = spoilerText.apply(AnnotatedString::trimStart),
+                            text = spoilerText,
                             style = MaterialTheme.typography.bodyLarge
                         )
                     }
