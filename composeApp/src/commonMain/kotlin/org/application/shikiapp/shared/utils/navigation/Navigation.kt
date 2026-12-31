@@ -1,14 +1,17 @@
 package org.application.shikiapp.shared.utils.navigation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -28,6 +31,7 @@ import org.application.shikiapp.shared.utils.generateDeepLinks
 import org.application.shikiapp.shared.utils.linkedTypeMap
 import org.application.shikiapp.shared.utils.navigation.Screen.*
 import org.application.shikiapp.shared.utils.ui.AnimeLibLoginScreen
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -35,7 +39,6 @@ fun Navigation(navigator: NavHostController) {
     val barVisibility = LocalBarVisibility.current
     val adaptiveInfo = currentWindowAdaptiveInfoV2()
 
-    val navigationBarState = rememberNavigationSuiteScaffoldState()
     val backStack by navigator.currentBackStackEntryAsState()
 
     val routes = remember { Menu.entries.map(Menu::route) }
@@ -44,17 +47,13 @@ fun Navigation(navigator: NavHostController) {
     }
 
     val suiteType = NavigationSuiteScaffoldDefaults.navigationSuiteType(adaptiveInfo)
+    val isRail = suiteType == NavigationSuiteType.WideNavigationRailCollapsed
+    val showNavigation = isTopLevel && barVisibility.isVisible
 
-    LaunchedEffect(isTopLevel, barVisibility.isVisible) {
-        if (isTopLevel && barVisibility.isVisible) {
-            navigationBarState.show()
-        } else {
-            navigationBarState.hide()
-        }
-    }
+    val content = remember(navigator) { movableContentOf { AppNavHost(navigator) } }
 
-    fun getLabel(screen: Menu): (@Composable () -> Unit)? {
-        val isSelected = backStack.isTopLevelRouteSelected(screen.route)
+    fun getLabel(route: Screen, title: StringResource): (@Composable () -> Unit)? {
+        val isSelected = backStack.isTopLevelRouteSelected(route)
 
         if (suiteType == NavigationSuiteType.ShortNavigationBarCompact && !isSelected) {
             return null
@@ -63,7 +62,7 @@ fun Navigation(navigator: NavHostController) {
         return {
             if (suiteType == NavigationSuiteType.ShortNavigationBarCompact) {
                 Text(
-                    text = stringResource(screen.title),
+                    text = stringResource(title),
                     softWrap = false,
                     autoSize = TextAutoSize.StepBased(
                         minFontSize = 1.sp,
@@ -73,7 +72,7 @@ fun Navigation(navigator: NavHostController) {
                 )
             } else {
                 Text(
-                    text = stringResource(screen.title),
+                    text = stringResource(title),
                     softWrap = false,
                     maxLines = 1
                 )
@@ -81,21 +80,53 @@ fun Navigation(navigator: NavHostController) {
         }
     }
 
-    NavigationSuiteScaffold(
-        state = navigationBarState,
-        navigationSuiteType = suiteType,
-        content = { AppNavHost(navigator) },
-        navigationItems = {
-            Menu.entries.forEach { screen ->
-                NavigationSuiteItem(
-                    selected = backStack.isTopLevelRouteSelected(screen.route),
-                    onClick = { navigator.onNavigationItemClick(screen.route) },
-                    icon = { VectorIcon(screen.icon) },
-                    label = getLabel(screen)
-                )
-            }
+    val items: @Composable () -> Unit = {
+        Menu.entries.forEach { (val route, val title, val icon) ->
+            NavigationSuiteItem(
+                navigationSuiteType = suiteType,
+                selected = backStack.isTopLevelRouteSelected(route),
+                onClick = { navigator.onNavigationItemClick(route) },
+                icon = { VectorIcon(icon) },
+                label = getLabel(route, title)
+            )
         }
-    )
+    }
+
+    if (isRail) {
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val multiplier = if (rtl) 1 else -1
+
+        Surface {
+            if (!showNavigation) content()
+
+            NavigationSuiteScaffoldLayout(
+                navigationSuiteType = suiteType,
+                content = { if (showNavigation) content() },
+                navigationSuite = {
+                    AnimatedVisibility(
+                        visible = showNavigation,
+                        enter = slideInHorizontally { it * multiplier },
+                        exit = slideOutHorizontally { it * multiplier },
+                        content = { NavigationSuite(navigationSuiteType = suiteType, content = items) }
+                    )
+                }
+            )
+        }
+    } else {
+        val navigationBarState = rememberNavigationSuiteScaffoldState()
+
+        LaunchedEffect(showNavigation) {
+            if (showNavigation) navigationBarState.show()
+            else navigationBarState.hide()
+        }
+
+        NavigationSuiteScaffold(
+            state = navigationBarState,
+            navigationSuiteType = suiteType,
+            navigationItems = items,
+            content = content
+        )
+    }
 }
 
 @Composable
@@ -185,6 +216,10 @@ private fun AppNavHost(navigator: NavHostController) =
 
         composable<Club>(deepLinks = generateDeepLinks<Club>("/clubs/{id}-.*", "/clubs/{id}")) {
             ClubScreen(navigator::navigate, navigator::navigateUp)
+        }
+
+        composable<CommentThread>(deepLinks = generateDeepLinks<CommentThread>("/comments/{id}")) {
+            CommentThreadScreen(navigator::navigate, navigator::navigateUp)
         }
 
         composable<NewsDetail> {
