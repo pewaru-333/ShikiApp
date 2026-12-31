@@ -16,12 +16,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope.Companion.DefaultFilterQuality
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
@@ -30,11 +31,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import coil3.compose.AsyncImage
-import coil3.compose.AsyncImagePainter.Companion.DefaultTransform
 import coil3.compose.AsyncImagePainter.State
 import coil3.compose.SubcomposeAsyncImage
-import coil3.compose.SubcomposeAsyncImageContent
-import coil3.compose.SubcomposeAsyncImageScope
 import kotlinx.coroutines.launch
 import net.engawapg.lib.zoomable.ScrollGesturePropagation
 import net.engawapg.lib.zoomable.ZoomState
@@ -92,29 +90,25 @@ fun ZoomableAsyncImage(
 fun AnimatedAsyncImage(
     model: Any?,
     modifier: Modifier = Modifier,
-    transform: (State) -> State = DefaultTransform,
     alignment: Alignment = Alignment.Center,
     contentScale: ContentScale = ContentScale.Fit,
     alpha: Float = DefaultAlpha,
     colorFilter: ColorFilter? = null,
     filterQuality: FilterQuality = FilterQuality.High,
     clipToBounds: Boolean = true,
-    success: @Composable (SubcomposeAsyncImageScope.(State.Success) -> Unit)? = { SubcomposeAsyncImageContent() },
 ) = SubcomposeAsyncImage(
     model = model,
     contentDescription = null,
     modifier = modifier,
-    transform = transform,
     alignment = alignment,
     alpha = alpha,
     contentScale = contentScale,
     filterQuality = filterQuality,
     colorFilter = colorFilter,
     clipToBounds = clipToBounds,
-    success = success,
     loading = {
         Spacer(
-            modifier = modifier
+            modifier = Modifier
                 .fillMaxSize()
                 .then(loadingEffectModifier())
         )
@@ -163,11 +157,11 @@ fun Poster(
 )
 
 @Composable
-fun DialogImage(link: String, isVisible: Boolean, onClose: () -> Unit) =
+fun DialogImage(link: String?, onClose: () -> Unit) =
     DialogImages(
-        images = listOf(link),
+        images = listOfNotNull(link),
         initialIndex = 0,
-        isVisible = isVisible,
+        isVisible = link != null,
         isClubImage = true,
         onClose = onClose
     )
@@ -209,7 +203,7 @@ fun DialogImages(
 
     val scope = rememberCoroutineScope()
     val toast = rememberToastState()
-    val (dataManager, permissionState) = rememberDataManager()
+    val [dataManager, permissionState] = rememberDataManager()
 
     var isDownloading by remember { mutableStateOf(false) }
     val focusRequester = remember(::FocusRequester)
@@ -378,7 +372,7 @@ fun loadingEffectModifier(
     val transition = rememberInfiniteTransition()
     val translateAnim by transition.animateFloat(
         initialValue = 0f,
-        targetValue = 1000f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
@@ -387,18 +381,27 @@ fun loadingEffectModifier(
 
     return Modifier
         .clip(shape)
-        .drawWithContent {
-            drawContent()
-            drawRect(
-                brush = Brush.linearGradient(
-                    start = Offset.Zero,
-                    end = Offset(translateAnim, translateAnim),
-                    colors = listOf(
-                        shimmerColor.copy(alpha = 0.6f),
-                        shimmerColor.copy(alpha = 0.2f),
-                        shimmerColor.copy(alpha = 0.6f)
-                    )
-                )
+        .drawWithCache {
+            val edge = shimmerColor.copy(alpha = 0.6f)
+            val brush = Brush.linearGradient(
+                colors = listOf(edge, shimmerColor.copy(alpha = 0.2f), edge),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height)
             )
+
+            onDrawWithContent {
+                drawContent()
+
+                val x = size.width * (2f * translateAnim - 1f)
+                val y = size.height * (2f * translateAnim - 1f)
+
+                translate(x, y) {
+                    drawRect(
+                        brush = brush,
+                        topLeft = Offset(-x, -y),
+                        size = size
+                    )
+                }
+            }
         }
 }
