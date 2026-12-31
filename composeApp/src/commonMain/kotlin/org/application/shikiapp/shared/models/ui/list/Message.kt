@@ -15,5 +15,6 @@ data class Message(
     val to: UserBasic,
     val createdAt: String,
     val isDeleting: AsyncData<Boolean>,
-    val isBroadcast: Boolean = false
+    val isBroadcast: Boolean = false,
+    val commentId: Long? = null
 )

@@ -10,13 +10,27 @@ data class EpisodeModel(
     val number: Int,
     val link: String,
     val title: String? = null,
-    val audioIndex: Int? = null,
-    val screenshot: String? = null,
-    val fallback: List<String> = emptyList(),
-    val qualityList: List<Int> = emptyList(),
-    val subtitles: List<SubtitleTrack> = emptyList(),
-    val videoHeaders: Map<String, String> = emptyMap()
+    val audioTrack: AudioTrack? = null,
+    val screenshot: String? = null
 )
+
+data class AudioTrack(
+    val index: Int,
+    val name: String,
+    val language: String = BLANK
+) {
+    fun match(tracks: List<AudioTrack>): AudioTrack {
+        if (tracks.isEmpty()) return this
+
+        val code = language.substringBefore('-')
+        return tracks.maxBy { (val i = index, val title = name, val lang = language) ->
+            val sameName = name.isNotBlank() && name.equals(title, ignoreCase = true)
+            val sameLanguage = code.isNotBlank() && code.equals(lang.substringBefore('-'), ignoreCase = true)
+            val priority = if (sameName) 4 else 0
+            priority + (if (sameLanguage) 2 else 0) + (if (i == index) 1 else 0)
+        }
+    }
+}
 
 data class SubtitleTrack(
     val name: String,
@@ -51,10 +65,15 @@ data class VideoSourceData(
     val voices: List<VideoVoice>
 )
 
+enum class StreamFormat { HLS, DASH, MP4 }
+
 data class PlaylistResult(
     val url: String,
     val fallbackUrls: List<String> = emptyList(),
     val qualityList: List<Int> = emptyList(),
     val subtitles: List<SubtitleTrack> = emptyList(),
-    val headers: Map<String, String> = emptyMap()
+    val headers: Map<String, String> = emptyMap(),
+    val format: StreamFormat? = null,
+    val audioTracks: List<AudioTrack> = emptyList(),
+    val fallbackFormat: StreamFormat? = null
 )

@@ -12,4 +12,6 @@ data class Comment(
     val isOfftopic: Boolean,
     val canBeEdited: Boolean,
     val type: String? // from dark -- shiki is always null
-)
+) {
+    fun replyBody(text: String) = "[comment=$id]$userNickname[/comment], $text"
+}

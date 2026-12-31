@@ -7,6 +7,7 @@ import org.application.shikiapp.shared.utils.ui.CommentContent
 
 data class NewsDetail(
     val title: String,
+    val isClubTopic: Boolean,
     val newsBody: AnnotatedString,
     val poster: CommentContent?,
     val userId: Long,
