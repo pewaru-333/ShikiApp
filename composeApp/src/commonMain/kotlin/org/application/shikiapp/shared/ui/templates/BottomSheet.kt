@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
@@ -49,7 +50,8 @@ fun BottomSheet(
 
         ListItem(
             colors = colors,
-            headlineContent = { Text(stringResource(Res.string.text_official_site)) },
+            verticalAlignment = Alignment.CenterVertically,
+            content = { Text(stringResource(Res.string.text_official_site)) },
             leadingContent = { VectorIcon(Icons.Website) },
             modifier = Modifier.clickable { handler.openUri(website) }
         )
@@ -57,7 +59,8 @@ fun BottomSheet(
 
     ListItem(
         colors = colors,
-        headlineContent = { Text(stringResource(Res.string.text_copy_link)) },
+        verticalAlignment = Alignment.CenterVertically,
+        content = { Text(stringResource(Res.string.text_copy_link)) },
         leadingContent = { VectorIcon(Icons.Copy) },
         modifier = Modifier.clickable {
             scope.launch { clipboard.setClipEntry(url.toClipEntry()) }
@@ -67,7 +70,8 @@ fun BottomSheet(
     if (canShowLinks) {
         ListItem(
             colors = colors,
-            headlineContent = { Text(stringResource(Res.string.text_external_links)) },
+            verticalAlignment = Alignment.CenterVertically,
+            content = { Text(stringResource(Res.string.text_external_links)) },
             leadingContent = { VectorIcon(Icons.List) },
             modifier = Modifier.clickable { onEvent(ContentDetailEvent.ToggleDialog(BaseDialogState.Media.Links)) }
         )
@@ -75,7 +79,8 @@ fun BottomSheet(
 
     ListItem(
         colors = colors,
-        headlineContent = { Text(stringResource(Res.string.text_open_in_browser)) },
+        verticalAlignment = Alignment.CenterVertically,
+        content = { Text(stringResource(Res.string.text_open_in_browser)) },
         leadingContent = { VectorIcon(Icons.OpenInBrowser) },
         modifier = Modifier.clickable { onEvent(ContentDetailEvent.OpenLink) }
     )
@@ -104,7 +109,8 @@ fun LinksSheet(list: List<ExternalLink>, onHide: () -> Unit) {
                 ListItem(
                     colors = colors,
                     modifier = Modifier.clickable { handler.onOpenLink(it.url) },
-                    headlineContent = { Text(stringResource(it.title)) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = { Text(stringResource(it.title)) },
                     leadingContent = {
                         AnimatedAsyncImage(
                             model = "https://www.google.com/s2/favicons?domain=${it.url}&sz=128",
