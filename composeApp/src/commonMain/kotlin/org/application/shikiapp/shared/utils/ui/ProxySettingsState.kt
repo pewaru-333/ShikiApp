@@ -1,5 +1,6 @@
 package org.application.shikiapp.shared.utils.ui
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
 import org.application.shikiapp.shared.di.AppServices
 import org.application.shikiapp.shared.di.Preferences
@@ -10,12 +11,12 @@ const val MAX_URL_COUNT = 5
 
 private val URL_REGEX = Regex(
     pattern = "^https://[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}(/.*)?$",
-    option = RegexOption.IGNORE_CASE,
+    option = RegexOption.IGNORE_CASE
 )
 
 private val PROXY_HOST_REGEX = Regex(
     pattern = """^(https?|socks5)://(localhost|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)|(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]{2,})$""",
-    option = RegexOption.IGNORE_CASE,
+    option = RegexOption.IGNORE_CASE
 )
 
 @Stable
@@ -48,8 +49,7 @@ class ProxySettingsState(
     var proxyUser by mutableStateOf(proxyUsername)
         private set
 
-    var proxyPass by mutableStateOf(proxyPassword)
-        private set
+    val proxyPass = TextFieldState(initialText = proxyPassword)
 
     var anyError by mutableStateOf(false)
         private set
@@ -111,10 +111,6 @@ class ProxySettingsState(
         proxyUser = value
     }
 
-    fun updateProxyPassword(value: String) {
-        proxyPass = value
-    }
-
     fun addUrl() {
         if (urlList.size < MAX_URL_COUNT) {
             urlList.add(BLANK)
@@ -153,7 +149,7 @@ class ProxySettingsState(
         }
 
         Preferences.setLinksSettings(isUserMode, urls)
-        Preferences.setProxySettings(isProxyEnabled, proxyHost, proxyPort, proxyUser, proxyPass)
+        Preferences.setProxySettings(isProxyEnabled, proxyHost, proxyPort, proxyUser, proxyPass.text.toString())
 
         onSaved()
     }
