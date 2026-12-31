@@ -54,6 +54,8 @@ class MangaViewModel(saved: SavedStateHandle) : CachedDetailViewModel<MangaT, Ma
                 it.userRate.getValue() == null
             }
 
+            is ContentDetailEvent.Media.RestoreRate -> updateData { it.copy(userRate = AsyncData.Success(event.rate)) }
+
             ContentDetailEvent.Media.ChangeRate -> {
                 updateData { it.copy(userRate = AsyncData.Loading) }
                 updateState { it.copy(dialogState = null) }
