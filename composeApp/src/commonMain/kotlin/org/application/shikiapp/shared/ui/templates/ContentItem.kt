@@ -109,9 +109,10 @@ fun CircleContentItem(
 fun ListContentItem(name: String, image: String?, roles: String? = null, onClick: () -> Unit) =
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
-        headlineContent = { Text(name) },
+        verticalAlignment = Alignment.CenterVertically,
+        content = { Text(name) },
         leadingContent = { CircleContentImage(image, Modifier.size(64.dp)) },
-        supportingContent = { roles?.let { Text(it) } }
+        supportingContent = roles?.let { { Text(it) } }
     )
 
 @Composable
