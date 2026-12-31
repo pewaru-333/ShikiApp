@@ -2,9 +2,9 @@
 
 package org.application.shikiapp.shared.screens
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
@@ -16,9 +16,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemKey
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.receiveAsFlow
 import org.application.shikiapp.shared.di.Preferences
 import org.application.shikiapp.shared.events.ContentDetailEvent
 import org.application.shikiapp.shared.models.states.BaseDialogState
@@ -26,6 +29,7 @@ import org.application.shikiapp.shared.models.states.ClubState
 import org.application.shikiapp.shared.models.states.showContent
 import org.application.shikiapp.shared.models.ui.Club
 import org.application.shikiapp.shared.models.ui.list.BasicContent
+import org.application.shikiapp.shared.models.ui.list.News
 import org.application.shikiapp.shared.models.ui.list.asSource
 import org.application.shikiapp.shared.models.viewModels.ClubViewModel
 import org.application.shikiapp.shared.ui.templates.*
@@ -33,7 +37,6 @@ import org.application.shikiapp.shared.ui.theme.Icons
 import org.application.shikiapp.shared.utils.extensions.toContentLarge
 import org.application.shikiapp.shared.utils.navigation.Screen
 import org.application.shikiapp.shared.utils.rememberToastState
-import org.application.shikiapp.shared.utils.ui.rememberCommentListState
 import org.application.shikiapp.shared.utils.ui.rememberWindowSize
 import org.application.shikiapp.shared.utils.viewModel
 import org.jetbrains.compose.resources.stringResource
@@ -45,36 +48,30 @@ fun ClubScreen(onNavigate: (Screen) -> Unit, onBack: () -> Unit) {
     val response by model.response.collectAsStateWithLifecycle()
     val state by model.state.collectAsStateWithLifecycle()
     val content = model.content.collectAsLazyPagingItems()
+    val topicsListState = rememberLazyListState()
 
     val toast = rememberToastState()
 
-    AnimatedScreen(response, model::loadData, Club::comments) { club, comments ->
+    AnimatedScreen(response, model::loadData) { club ->
         ClubView(club, state, content, model::onEvent, onNavigate, onBack)
 
-        val commentListState = rememberCommentListState(
-            list = comments,
-            onCommentEvent = model.commentEvent
-        )
-        Comments(
-            state = commentListState,
-            isVisible = state.dialogState is BaseDialogState.Comments,
-            isSending = state.isSendingComment,
-            onNavigate = onNavigate,
+        AnimatedDialogScreen(
+            isVisible = state.dialogState == BaseDialogState.Club.Topics,
+            title = stringResource(Res.string.text_topics),
             onHide = { model.onEvent(ContentDetailEvent.ToggleDialog(null)) },
-            onCreateComment = { text, isOfftopic ->
-                model.onEvent(ContentDetailEvent.CreateComment(text, isOfftopic))
-            },
-            onUpdateComment = { id, text, isOfftopicChanged ->
-                model.onEvent(ContentDetailEvent.UpdateComment(id, text, isOfftopicChanged))
-            },
-            onDeleteComment = { id ->
-                model.onEvent(ContentDetailEvent.DeleteComment(id))
+            content = { values ->
+                ClubTopics(
+                    list = model.topics.collectAsLazyPagingItems(),
+                    listState = topicsListState,
+                    onOpenTopic = { onNavigate(Screen.NewsDetail(it)) },
+                    modifier = Modifier.padding(values)
+                )
             }
         )
     }
 
-    LaunchedEffect(model.joinChannel) {
-        model.joinChannel.collectLatest {
+    LaunchedEffect(model.messages) {
+        model.messages.receiveAsFlow().collectLatest {
             toast.onShow(it.asString())
         }
     }
@@ -98,8 +95,8 @@ private fun ClubView(
                 navigationIcon = { NavigationIcon(onBack) },
                 actions = {
                     IconButton(
-                        onClick = { onEvent(ContentDetailEvent.ToggleDialog(BaseDialogState.Comments)) },
-                        content = { VectorIcon(Icons.Comments) }
+                        onClick = { onEvent(ContentDetailEvent.ToggleDialog(BaseDialogState.Club.Topics)) },
+                        content = { Icon(Icons.List, stringResource(Res.string.text_topics)) }
                     )
 
                     IconButton(
@@ -139,7 +136,7 @@ private fun ClubView(
         }
     }
 
-    val (imageUrls, initialIndex) = galleryInfo
+    val [imageUrls, initialIndex] = galleryInfo
 
     DialogImages(
         images = imageUrls,
@@ -153,7 +150,11 @@ private fun ClubView(
         menu = state.dialogState,
         isVisible = state.showContent,
         onNavigate = onNavigate,
-        onOpenImage = { onEvent(ContentDetailEvent.ToggleDialog(BaseDialogState.Club.Image(it))) },
+        onOpenImage = { url ->
+            if (!url.isNullOrBlank()) {
+                onEvent(ContentDetailEvent.ToggleDialog(BaseDialogState.Club.Image(url)))
+            }
+        },
         onHide = {
             onEvent(
                 ContentDetailEvent.ToggleDialog(
@@ -171,13 +172,67 @@ private fun ClubView(
     )
 
     DialogImage(
-        link = state.image.orEmpty(),
-        isVisible = state.dialogState is BaseDialogState.Club.Image,
+        link = (state.dialogState as? BaseDialogState.Club.Image)?.url,
         onClose = { onEvent(ContentDetailEvent.ToggleDialog(BaseDialogState.Club.Menu.IMAGES)) }
     )
 
     if (state.dialogState is BaseDialogState.Sheet) {
-        BottomSheet(state.isMember, onEvent)
+        BottomSheet(state, onEvent)
+    }
+}
+
+@Composable
+private fun ClubTopics(
+    list: LazyPagingItems<News>,
+    listState: LazyListState,
+    onOpenTopic: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) = Box(modifier.fillMaxSize(), Alignment.Center) {
+    if (list.itemCount == 0) {
+        when (list.loadState.refresh) {
+            is LoadState.Loading -> LoadingScreen()
+            is LoadState.Error -> ErrorScreen(list::retry)
+            is LoadState.NotLoading -> Text(stringResource(Res.string.text_empty))
+        }
+    } else {
+        LazyColumn(Modifier.fillMaxSize(), listState) {
+            items(list.itemCount, list.itemKey(News::id)) { index ->
+                list[index]?.let { (val id, val title, val date, val author, val commentsCount) ->
+                    ListItem(
+                        onClick = { onOpenTopic(id) },
+                        content = {
+                            Text(
+                                text = title,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                text = "$author · $date",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        trailingContent = {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                VectorIcon(Icons.Comments, Modifier.size(16.dp))
+                                Text(commentsCount.toString())
+                            }
+                        }
+                    )
+                }
+            }
+
+            when (list.loadState.append) {
+                is LoadState.Loading -> item { LoadingScreen() }
+                is LoadState.Error -> item { ErrorScreen(list::retry) }
+                else -> Unit
+            }
+        }
     }
 }
 
@@ -238,45 +293,40 @@ private fun Content(
 }
 
 @Composable
-private fun BottomSheet(isMember: Boolean, onEvent: (ContentDetailEvent) -> Unit) =
+private fun BottomSheet(state: ClubState, onEvent: (ContentDetailEvent) -> Unit) =
     ModalBottomSheet(
         onDismissRequest = { onEvent(ContentDetailEvent.ToggleDialog(null)) },
         contentWindowInsets = { WindowInsets.systemBars }
     ) {
+        val colors = ListItemDefaults.colors(
+            containerColor = BottomSheetDefaults.ContainerColor,
+            headlineColor = contentColorFor(BottomSheetDefaults.ContainerColor),
+            leadingIconColor = contentColorFor(BottomSheetDefaults.ContainerColor)
+        )
+
         ListItem(
-            headlineContent = { Text(stringResource(Res.string.text_clubs)) },
+            colors = colors,
+            verticalAlignment = Alignment.CenterVertically,
+            content = { Text(stringResource(Res.string.text_clubs)) },
             leadingContent = { VectorIcon(Icons.Clubs) },
-            modifier = Modifier.clickable { onEvent(ContentDetailEvent.ToggleDialog(BaseDialogState.Club.Menu.CLUBS)) },
-            colors = ListItemDefaults.colors(
-                containerColor = BottomSheetDefaults.ContainerColor,
-                headlineColor = contentColorFor(BottomSheetDefaults.ContainerColor),
-                leadingIconColor = contentColorFor(BottomSheetDefaults.ContainerColor)
-            )
+            onClick = { onEvent(ContentDetailEvent.ToggleDialog(BaseDialogState.Club.Menu.CLUBS)) }
         )
 
         if (Preferences.token != null) {
-            if (isMember) {
-                ListItem(
-                    headlineContent = { Text(stringResource(Res.string.text_leave_club)) },
-                    leadingContent = { VectorIcon(Icons.Close) },
-                    modifier = Modifier.clickable { onEvent(ContentDetailEvent.Club.LeaveClub) },
-                    colors = ListItemDefaults.colors(
-                        containerColor = BottomSheetDefaults.ContainerColor,
-                        headlineColor = contentColorFor(BottomSheetDefaults.ContainerColor),
-                        leadingIconColor = contentColorFor(BottomSheetDefaults.ContainerColor)
+            val isMember = state.isMember
+
+            ListItem(
+                colors = colors,
+                enabled = !state.isChangingMembership,
+                verticalAlignment = Alignment.CenterVertically,
+                content = { Text(stringResource(if (isMember) Res.string.text_leave_club else Res.string.text_join_club)) },
+                leadingContent = { VectorIcon(if (isMember) Icons.Close else Icons.Check) },
+                onClick = {
+                    onEvent(
+                        if (isMember) ContentDetailEvent.Club.LeaveClub
+                        else ContentDetailEvent.Club.JoinClub
                     )
-                )
-            } else {
-                ListItem(
-                    headlineContent = { Text(stringResource(Res.string.text_join_club)) },
-                    leadingContent = { VectorIcon(Icons.Check) },
-                    modifier = Modifier.clickable { onEvent(ContentDetailEvent.Club.JoinClub) },
-                    colors = ListItemDefaults.colors(
-                        containerColor = BottomSheetDefaults.ContainerColor,
-                        headlineColor = contentColorFor(BottomSheetDefaults.ContainerColor),
-                        leadingIconColor = contentColorFor(BottomSheetDefaults.ContainerColor)
-                    )
-                )
-            }
+                }
+            )
         }
     }
