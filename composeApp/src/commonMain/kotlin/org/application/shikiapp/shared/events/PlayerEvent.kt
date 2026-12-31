@@ -1,6 +1,7 @@
 package org.application.shikiapp.shared.events
 
-import org.application.shikiapp.shared.models.ui.EpisodeModel
+import org.application.shikiapp.shared.models.ui.AudioTrack
+import org.application.shikiapp.shared.models.ui.PlaylistResult
 
 sealed interface PlayerEvent {
     data object Play : PlayerEvent
@@ -13,7 +14,7 @@ sealed interface PlayerEvent {
     data class ChangeQuality(val quality: Int) : PlayerEvent
 
     sealed interface Command {
-        data class LoadVideo(val episodeModel: EpisodeModel) : Command
-        data class LoadQuality(val url: String, val headers: Map<String, String>) : Command
+        data class LoadVideo(val playlist: PlaylistResult, val audioTrack: AudioTrack?) : Command
+        data class LoadQuality(val playlist: PlaylistResult) : Command
     }
 }
