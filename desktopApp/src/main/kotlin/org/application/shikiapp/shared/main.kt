@@ -56,7 +56,7 @@ fun main(args: Array<String>) {
             title = stringResource(ProductServices.appName),
             icon = appIcon,
             content = {
-                val windowManager = rememberWindowManager(windowState)
+                val windowManager = rememberWindowManager(window)
 
                 CompositionLocalProvider(
                     content = ::App,
