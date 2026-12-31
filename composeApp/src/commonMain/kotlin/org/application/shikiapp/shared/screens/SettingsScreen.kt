@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -16,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import org.application.shikiapp.shared.di.Preferences
 import org.application.shikiapp.shared.ui.templates.*
@@ -291,14 +291,12 @@ private fun ProxySettings(isVisible: Boolean, onBack: () -> Unit) =
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        OutlinedTextField(
-                            value = state.proxyPass,
-                            onValueChange = state::updateProxyPassword,
-                            label = { Text(stringResource(Res.string.text_password_optional)) },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
+                        OutlinedSecureTextField(
+                            state = state.proxyPass,
+                            modifier = Modifier.fillMaxWidth(),
                             enabled = state.isNetworkUrl,
-                            modifier = Modifier.fillMaxWidth()
+                            textObfuscationMode = TextObfuscationMode.Hidden,
+                            label = { Text(stringResource(Res.string.text_password_optional)) }
                         )
                     }
                 }
