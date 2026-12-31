@@ -1,4 +1,4 @@
-import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractCreateDistributableTask
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 
 plugins {
@@ -11,9 +11,14 @@ val product = providers.gradleProperty("userAgent").getOrElse("ShikiApp")
 val isShikiRip = product == "DarkShiki"
 val appName = if (isShikiRip) "ShikiRip" else "ShikiApp"
 val productSourceDir = layout.projectDirectory.dir("src/$product")
-val isWindows = providers.systemProperty("os.name")
-    .get()
-    .startsWith("Windows", ignoreCase = true)
+val osName = providers.systemProperty("os.name").get()
+val platform = when {
+    osName.startsWith("Windows", ignoreCase = true) -> "windows"
+    osName.equals("Linux", ignoreCase = true) -> "linux"
+    else -> null
+}
+val isWindows = platform == "windows"
+val isX64 = providers.systemProperty("os.arch").get().lowercase() in setOf("amd64", "x86_64")
 
 kotlin {
     jvmToolchain(25)
@@ -33,9 +38,8 @@ dependencies {
     }
 
     implementation(libs.compose.resources)
-    implementation(compose.desktop.currentOs)
-
-    implementation(libs.kotlinx.coroutines.swing)
+    implementation(libs.compose.runtime)
+    implementation(libs.compose.ui)
 
     // Coil
     implementation(libs.coil.compose)
@@ -51,12 +55,15 @@ compose.desktop {
                 exclude("yggbridge/**", "player/**", "codecs/**")
             }
 
-            from("files/codecs/windows") {
-                into("windows-x64/codecs")
-            }
+            if (platform != null && isX64) {
+                val target = "$platform-x64"
 
-            listOf("windows-x64", "linux-x64").forEach { target ->
-                val platform = target.substringBefore('-')
+                if (isWindows) {
+                    from("files/codecs/windows") {
+                        into("$target/codecs")
+                    }
+                }
+
                 from("files/player/$platform") {
                     into("$target/player/$platform")
                 }
@@ -91,8 +98,10 @@ compose.desktop {
             "--enable-native-access=ALL-UNNAMED"
         )
 
-        buildTypes.release.proguard {
-            isEnabled = false
+        buildTypes.release {
+            proguard {
+                isEnabled = false
+            }
         }
 
         nativeDistributions {
@@ -103,15 +112,10 @@ compose.desktop {
 
             appResourcesRootDir.fileProvider(stageProductResources.map(Sync::getDestinationDir))
 
-            if (isWindows) {
-                targetFormats(TargetFormat.Exe)
-            }
-
             modules(
                 "java.instrument",
                 "java.management",
                 "java.net.http",
-                "jdk.httpserver",
                 "jdk.localedata",
                 "jdk.unsupported"
             )
@@ -132,7 +136,8 @@ compose.desktop {
                 group = "compose desktop"
                 description = "Create Windows portable ZIP for $appName"
 
-                val releaseImage = tasks.named<AbstractJPackageTask>("createReleaseDistributable").flatMap { it.destinationDir.dir(appName) }
+                val releaseImage = tasks.named<AbstractCreateDistributableTask>("createReleaseDistributable")
+                    .flatMap { it.destinationDir.dir(appName) }
                 from(releaseImage) {
                     into(appName)
                 }

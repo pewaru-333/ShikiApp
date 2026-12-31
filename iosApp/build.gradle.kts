@@ -46,7 +46,6 @@ kotlin {
             implementation(libs.compose.resources)
             implementation(libs.compose.runtime)
             implementation(libs.coil.compose)
-            implementation(libs.kotlin.library)
         }
     }
 }

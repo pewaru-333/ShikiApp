@@ -20,10 +20,16 @@ apollo {
 }
 
 kotlin {
+    jvmToolchain(25)
+
     android {
         namespace = "org.application.shikiapp.backend.dark"
-        compileSdk = 37
         minSdk = 26
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
+        }
 
         androidResources {
             enable = true
@@ -33,27 +39,31 @@ kotlin {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
         }
     }
-    jvm {
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
-        }
-    }
+
+    jvm()
     iosArm64()
     iosSimulatorArm64()
 
-    sourceSets.commonMain.dependencies {
-        api(projects.composeApp)
-        api(projects.yggdrasil)
-        implementation(libs.compose.runtime)
-        implementation(libs.compose.material3)
-        implementation(libs.apollo.api)
-        implementation(libs.kotlin.library)
-        implementation(libs.kotlinx.coroutines.core)
-        implementation(libs.kotlinx.serialization.json)
-        implementation(libs.ktor.client.core)
-        implementation(libs.compose.resources)
-        implementation(libs.compose.ui)
-        implementation(libs.androidx.paging.compose)
+    sourceSets {
+        commonMain {
+            dependencies {
+                api(projects.composeApp)
+                api(projects.yggdrasil)
+
+                implementation(libs.compose.runtime)
+                implementation(libs.compose.ui)
+                implementation(libs.compose.resources)
+                implementation(libs.compose.material3)
+
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.serialization.json)
+
+                implementation(libs.ktor.client.core)
+                implementation(libs.apollo.api)
+
+                implementation(libs.androidx.paging.compose)
+            }
+        }
     }
 }
 

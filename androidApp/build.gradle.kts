@@ -67,7 +67,6 @@ dependencies {
     // Android
     implementation(project.dependencies.platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.core.ktx)
 
     // Coil
     implementation(libs.coil.compose)

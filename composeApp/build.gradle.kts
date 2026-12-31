@@ -22,10 +22,17 @@ apollo {
 }
 
 kotlin {
+    jvmToolchain(25)
+
+    jvm()
     android {
         namespace = "org.application.shikiapp.shared"
         minSdk = 26
-        compileSdk = 37
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
+        }
 
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
@@ -39,12 +46,6 @@ kotlin {
     compilerOptions.freeCompilerArgs.add("-Xexpect-actual-classes")
 
     applyDefaultHierarchyTemplate()
-
-    jvm {
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
-        }
-    }
 
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         if (System.getProperty("os.name").startsWith("Mac")) {
@@ -74,7 +75,6 @@ kotlin {
                 implementation(libs.compose.material3.navigation.suite)
 
                 // Kotlin
-                implementation(libs.kotlin.library)
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.serialization.json)
 
@@ -103,6 +103,7 @@ kotlin {
         androidMain {
             dependencies {
                 implementation(libs.androidx.activity.compose)
+                implementation(libs.androidx.core)
                 implementation(libs.androidx.webkit)
 
                 implementation(libs.bundles.media3)
@@ -113,7 +114,6 @@ kotlin {
         jvmMain {
             dependencies {
                 implementation(projects.desktopPlatform)
-                implementation(compose.desktop.currentOs)
 
                 implementation(libs.kotlinx.coroutines.swing)
             }

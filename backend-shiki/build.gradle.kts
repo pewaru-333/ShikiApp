@@ -1,5 +1,4 @@
 plugins {
-    alias(libs.plugins.composeCompiler)
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformKotlinLibrary)
     alias(libs.plugins.apollo)
@@ -18,30 +17,39 @@ apollo {
 }
 
 kotlin {
+    jvmToolchain(25)
+
     android {
         namespace = "org.application.shikiapp.backend.shiki"
-        compileSdk = 37
         minSdk = 26
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
+        }
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
         }
     }
-    jvm {
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
-        }
-    }
+
+    jvm()
     iosArm64()
     iosSimulatorArm64()
 
-    sourceSets.commonMain.dependencies {
-        api(projects.composeApp)
-        implementation(libs.apollo.api)
-        implementation(libs.kotlin.library)
-        implementation(libs.kotlinx.coroutines.core)
-        implementation(libs.ksoup)
-        implementation(libs.compose.resources)
-        implementation(libs.compose.ui)
-        implementation(libs.androidx.paging.compose)
+    sourceSets {
+        commonMain {
+            dependencies {
+                api(projects.composeApp)
+
+                implementation(libs.compose.resources)
+                implementation(libs.compose.ui.text)
+
+                implementation(libs.apollo.api)
+                implementation(libs.kotlinx.coroutines.core)
+
+                implementation(libs.androidx.paging.compose)
+                implementation(libs.ksoup)
+            }
+        }
     }
 }

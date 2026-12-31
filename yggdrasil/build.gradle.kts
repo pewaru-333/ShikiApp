@@ -7,11 +7,13 @@ plugins {
 extra["kotlin.mpp.enableCInteropCommonization"] = "true"
 
 kotlin {
+    jvmToolchain(25)
+
     android {
         namespace = "org.application.shikiapp.yggdrasil"
 
-        compileSdk = 37
         minSdk = 26
+        compileSdk = 37
 
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
@@ -19,12 +21,7 @@ kotlin {
 
     }
 
-    jvm {
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
-        }
-    }
-
+    jvm()
     iosArm64()
     iosSimulatorArm64()
 
@@ -45,7 +42,6 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(libs.ktor.client.core)
-            implementation(libs.kotlin.library)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
         }

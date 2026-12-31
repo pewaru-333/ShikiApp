@@ -1,0 +1,7 @@
+— Added the ability to view and comment on topics in clubs.
+— Added the ability to view the comments and replies to it.
+— Optimized the search in the catalog.
+— Fixed an error with logging in (forced exit) to (from) the account.
+— Fixed an issue with resizing content when using the navigation sidebar on large screens.
+— Fixed an issue with exiting fullscreen mode on a PC.
+— Lots of improvements and fixes.
