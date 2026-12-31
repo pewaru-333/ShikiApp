@@ -9,7 +9,6 @@ import android.util.Base64
 import android.view.MotionEvent
 import android.webkit.WebView
 import android.widget.FrameLayout
-import androidx.annotation.OptIn
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
@@ -64,7 +63,7 @@ class WebViewSubtitleOutput @JvmOverloads constructor(
         this.defaultTextSizeType = defaultTextSizeType
         this.bottomPaddingFraction = bottomPaddingFraction
 
-        val (bitmapCues, newTextCues) = cues.partition { it.bitmap != null }
+        val [bitmapCues, newTextCues] = cues.partition { it.bitmap != null }
 
         if (this.textCues.isNotEmpty() || newTextCues.isNotEmpty()) {
             this.textCues = newTextCues
@@ -91,7 +90,6 @@ class WebViewSubtitleOutput @JvmOverloads constructor(
         webView.destroy()
     }
 
-    @OptIn(UnstableApi::class)
     private fun updateWebView() {
         val html = StringBuilder()
         html.append(
@@ -258,7 +256,6 @@ class WebViewSubtitleOutput @JvmOverloads constructor(
         )
     }
 
-    @OptIn(UnstableApi::class)
     private fun convertTextSizeToCss(@Cue.TextSizeType type: Int, size: Float): String {
         val sizePx = SubtitleViewUtils.resolveTextSize(type, size, height, height - paddingTop - paddingBottom)
         if (sizePx == Cue.DIMEN_UNSET) {
@@ -272,7 +269,6 @@ class WebViewSubtitleOutput @JvmOverloads constructor(
         private const val CSS_LINE_HEIGHT = 1.2f
         private const val DEFAULT_BACKGROUND_CSS_CLASS = "default_bg"
 
-        @OptIn(UnstableApi::class)
         private fun getBlockShearTransformFunction(cue: Cue): String {
             if (cue.shearDegrees != 0.0f) {
                 val direction =
@@ -308,7 +304,6 @@ class WebViewSubtitleOutput @JvmOverloads constructor(
                 else -> "unset"
             }
 
-        @OptIn(UnstableApi::class)
         private fun convertVerticalTypeToCss(@Cue.VerticalType verticalType: Int) =
             when (verticalType) {
                 Cue.VERTICAL_TYPE_LR -> "vertical-lr"
@@ -322,7 +317,6 @@ class WebViewSubtitleOutput @JvmOverloads constructor(
             else -> "center"
         }
 
-        @OptIn(UnstableApi::class)
         private fun anchorTypeToTranslatePercent(@Cue.AnchorType anchorType: Int) =
             when (anchorType) {
                 Cue.ANCHOR_TYPE_END -> -100
