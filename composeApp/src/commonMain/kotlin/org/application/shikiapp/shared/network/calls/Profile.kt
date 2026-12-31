@@ -140,18 +140,20 @@ class Profile(private val client: HttpClient) {
     }
 
     suspend fun markRead(id: Long, isRead: Int) = client.post("messages/mark_read") {
-        parameter("ids", id)
-        parameter("is_read", isRead)
+        contentType(ContentType.Application.Json)
+        setBody(mapOf("ids" to id.toString(), "is_read" to isRead.toString()))
     }
 
     suspend fun markAllRead(type: MessageType) = client.post("messages/read_all") {
-        parameter("type", type.name.lowercase())
+        contentType(ContentType.Application.Json)
+        setBody(mapOf("type" to type.name.lowercase()))
     }
 
     suspend fun deleteMessage(id: Long) = client.delete("messages/$id")
 
     suspend fun deleteAllMessages(type: MessageType) = client.post("messages/delete_all") {
-        parameter("type", type.name.lowercase())
+        contentType(ContentType.Application.Json)
+        setBody(mapOf("type" to type.name.lowercase()))
     }
 
     suspend fun createComment(comment: CommentToCreate) = client.post("comments") {
@@ -162,13 +164,14 @@ class Profile(private val client: HttpClient) {
     suspend fun updateComment(id: Long, comment: CommentToCreate.Comment) =
         client.patch("comments/$id") {
             contentType(ContentType.Application.Json)
-            setBody(comment)
+            setBody(CommentToCreate(comment = comment))
         }
 
     suspend fun deleteComment(id: Long) = client.delete("comments/$id")
 
     suspend fun changeOfftopic(id: Long) = client.post("v2/abuse_requests/offtopic") {
-        parameter("comment_id", id)
+        contentType(ContentType.Application.Json)
+        setBody(mapOf("comment_id" to id))
     }
 
 
