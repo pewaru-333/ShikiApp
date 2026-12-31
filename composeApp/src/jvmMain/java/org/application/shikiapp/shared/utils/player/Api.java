@@ -5,6 +5,9 @@ import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
+import org.application.shikiapp.shared.platform.Platform;
+
+import java.io.File;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
@@ -12,55 +15,93 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
-import java.util.Objects;
 
 final class Api implements AutoCloseable {
-    private static final int E_FAIL = 0x80004005;
-    private final SymbolLookup library;
+    private static SymbolLookup library;
+
     private final Arena callbackArena;
     private final NativeCallback callback;
-    private final MethodHandle destroy, load, control, resize, subtitle;
+    private final MethodHandle destroy, load, control, resize, selectSubtitle;
     private final Linker linker = Linker.nativeLinker();
-    private final ThreadLocal<Boolean> callbackActive = ThreadLocal.withInitial(() -> false);
     private MemorySegment segment;
 
-    Api(String path, NativeCallback callback) {
-        this.callback = Objects.requireNonNull(callback);
+    Api(NativeCallback nativeCallback) {
+        callback = nativeCallback;
         callbackArena = Arena.ofShared();
 
         try {
-            library = SymbolLookup.libraryLookup(path, Arena.global());
-
             MethodHandle create = function("create", FunctionDescriptor.of(ADDRESS));
-            MethodHandle setCallbacks = function("set_callbacks", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+            MethodHandle setCallbacks = function("set_player_callbacks", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
 
+            MethodHandle optionsSize = function("load_options_size", FunctionDescriptor.of(JAVA_INT));
+            if ((int) optionsSize.invokeExact() != LoadOptions.LAYOUT.byteSize()) {
+                throw new IllegalStateException("Invalid LoadOptions size");
+            }
+
+            MethodHandle statusSize = function("player_status_size", FunctionDescriptor.of(JAVA_INT));
+            if ((int) statusSize.invokeExact() != PlayerStatus.LAYOUT.byteSize()) {
+                throw new IllegalStateException("Invalid PlayerStatus size");
+            }
+
+            load = function("load_source", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
             destroy = function("destroy", FunctionDescriptor.ofVoid(ADDRESS));
-            load = function("load", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_LONG, JAVA_DOUBLE, JAVA_DOUBLE, JAVA_DOUBLE));
             control = function("control", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_DOUBLE));
             resize = function("resize", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT));
-            subtitle = function("subtitle_select", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT));
+            selectSubtitle = function("subtitle_select", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT));
 
-            MemorySegment stateCallback = upcall("onState", FunctionDescriptor.ofVoid(JAVA_LONG, ADDRESS));
-            MemorySegment frameCallback = upcall("onFrame", FunctionDescriptor.ofVoid(JAVA_LONG, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT));
-            MemorySegment subtitleCallback = upcall("onSubtitle", FunctionDescriptor.ofVoid(JAVA_LONG, JAVA_INT, JAVA_INT, JAVA_INT));
-            MemorySegment errorCallback = upcall("onError", FunctionDescriptor.ofVoid(JAVA_LONG, JAVA_INT));
+            MemorySegment state = upcall("onState", FunctionDescriptor.ofVoid(JAVA_LONG, ADDRESS));
+            MemorySegment frame = upcall("onFrame", FunctionDescriptor.ofVoid(JAVA_LONG, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT));
+            MemorySegment subtitle = upcall("onSubtitle", FunctionDescriptor.ofVoid(JAVA_LONG, JAVA_INT, JAVA_INT, JAVA_INT));
+            MemorySegment error = upcall("onFailure", FunctionDescriptor.ofVoid(JAVA_LONG, JAVA_INT, JAVA_INT, JAVA_INT));
 
             MemorySegment created = (MemorySegment) create.invokeExact();
             if (created.address() == 0) throw new IllegalStateException();
+
             segment = created;
-            setCallbacks.invokeExact(segment, stateCallback, frameCallback, subtitleCallback, errorCallback);
+            setCallbacks.invokeExact(segment, state, frame, subtitle, error);
         } catch (Throwable failure) {
             try {
                 close();
-            } catch (RuntimeException | Error cleanupFailure) {
-                failure.addSuppressed(cleanupFailure);
+            } catch (RuntimeException | Error error) {
+                failure.addSuppressed(error);
             }
             throw invocationFailure(failure);
         }
     }
 
+    private static synchronized SymbolLookup getLibrary() {
+        if (library == null) library = SymbolLookup.libraryLookup(getLibraryPath(), Arena.global());
+        return library;
+    }
+
+    private static String getLibraryPath() {
+        String library;
+        if (Platform.isWindows()) {
+            library = "player/windows/player.dll";
+        } else if (Platform.isLinux()) {
+            library = "player/linux/libplayer.so";
+        } else {
+            throw new UnsupportedOperationException();
+        }
+
+        String resources = Platform.getApplicationResourcesDir();
+        if (resources != null) {
+            File file = new File(resources, library);
+            if (file.isFile()) {
+                return file.getAbsolutePath();
+            }
+        }
+
+        File file = new File("desktopApp/files", library);
+        if (file.isFile()) {
+            return file.getAbsolutePath();
+        }
+
+        return new File("files", library).getAbsolutePath();
+    }
+
     private MethodHandle function(String name, FunctionDescriptor descriptor) {
-        return linker.downcallHandle(library.findOrThrow(name), descriptor);
+        return linker.downcallHandle(getLibrary().findOrThrow(name), descriptor);
     }
 
     private MemorySegment upcall(String name, FunctionDescriptor descriptor) throws ReflectiveOperationException {
@@ -76,58 +117,38 @@ final class Api implements AutoCloseable {
     @SuppressWarnings("unused")
     private void onState(long request, MemorySegment status) {
         try {
-            boolean previous = callbackActive.get();
-            callbackActive.set(true);
-            try {
-                callback.onState(request, PlayerStatus.read(status));
-            } finally {
-                callbackActive.set(previous);
-            }
-        } catch (Throwable ignored) {
-            onError(request, E_FAIL);
+            callback.onState(request, PlayerStatus.read(status));
+        } catch (Throwable _) {
+            onFailure(request);
         }
     }
 
     @SuppressWarnings("unused")
     private void onFrame(long request, MemorySegment pixels, int width, int height, int stride) {
         try {
-            boolean previous = callbackActive.get();
-            callbackActive.set(true);
-            try {
-                callback.onFrame(request, pixels, width, height, stride);
-            } finally {
-                callbackActive.set(previous);
-            }
-        } catch (Throwable ignored) {
-            onError(request, E_FAIL);
+            callback.onFrame(request, pixels, width, height, stride);
+        } catch (Throwable _) {
+            onFailure(request);
         }
     }
 
     @SuppressWarnings("unused")
     private void onSubtitle(long request, int selection, int index, int result) {
         try {
-            boolean previous = callbackActive.get();
-            callbackActive.set(true);
-            try {
-                callback.onSubtitle(request, selection, index, result);
-            } finally {
-                callbackActive.set(previous);
-            }
-        } catch (Throwable ignored) {
-            onError(request, E_FAIL);
+            callback.onSubtitle(request, selection, index, result);
+        } catch (Throwable _) {
+            onFailure(request);
         }
     }
 
-    @SuppressWarnings("SameParameterValue")
-    private void onError(long request, int result) {
+    @SuppressWarnings("unused")
+    private void onFailure(long request, int result, int category, int status) {
+        onFailure(request);
+    }
+
+    private void onFailure(long request) {
         try {
-            boolean previous = callbackActive.get();
-            callbackActive.set(true);
-            try {
-                callback.onError(request, result);
-            } finally {
-                callbackActive.set(previous);
-            }
+            callback.onFailure(request);
         } catch (Throwable _) {
         }
     }
@@ -140,63 +161,35 @@ final class Api implements AutoCloseable {
         };
     }
 
-    boolean isInCallback() {
-        return callbackActive.get();
-    }
-
-    int load(
-            String url,
-            String headers,
-            String subtitles,
-            int audio,
-            int index,
-            int selection,
-            long request,
-            double position,
-            double volume,
-            double speed
-    ) {
-        try (Arena arena = Arena.ofConfined()) {
-            return (int) load.invokeExact(
-                    segment,
-                    arena.allocateFrom(url),
-                    arena.allocateFrom(headers),
-                    arena.allocateFrom(subtitles),
-                    audio,
-                    index,
-                    selection,
-                    request,
-                    position,
-                    volume,
-                    speed
-            );
-        } catch (Throwable failure) {
-            throw invocationFailure(failure);
+    int load(MemorySegment options) {
+        try {
+            return (int) load.invokeExact(segment, options);
+        } catch (Throwable e) {
+            throw invocationFailure(e);
         }
     }
 
     int control(int command, double value) {
         try {
             return (int) control.invokeExact(segment, command, value);
-        } catch (Throwable failure) {
-            throw invocationFailure(failure);
+        } catch (Throwable e) {
+            throw invocationFailure(e);
         }
     }
 
     int resize(int width, int height, boolean zoomed) {
-        int zoom = zoomed ? 1 : 0;
         try {
-            return (int) resize.invokeExact(segment, width, height, zoom);
-        } catch (Throwable failure) {
-            throw invocationFailure(failure);
+            return (int) resize.invokeExact(segment, width, height, zoomed ? 1 : 0);
+        } catch (Throwable e) {
+            throw invocationFailure(e);
         }
     }
 
     int selectSubtitle(int index, int selection) {
         try {
-            return (int) subtitle.invokeExact(segment, index, selection);
-        } catch (Throwable failure) {
-            throw invocationFailure(failure);
+            return (int) selectSubtitle.invokeExact(segment, index, selection);
+        } catch (Throwable e) {
+            throw invocationFailure(e);
         }
     }
 
@@ -210,8 +203,8 @@ final class Api implements AutoCloseable {
             if (callbackArena.scope().isAlive()) {
                 callbackArena.close();
             }
-        } catch (Throwable failure) {
-            throw invocationFailure(failure);
+        } catch (Throwable e) {
+            throw invocationFailure(e);
         }
     }
 
@@ -222,6 +215,6 @@ final class Api implements AutoCloseable {
 
         void onSubtitle(long request, int selection, int index, int result);
 
-        void onError(long request, int result);
+        void onFailure(long request);
     }
 }
