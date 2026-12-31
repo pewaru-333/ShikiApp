@@ -4,12 +4,15 @@ package org.application.shikiapp.shared.models.viewModels
 
 import androidx.lifecycle.viewModelScope
 import androidx.paging.*
-import io.ktor.client.plugins.*
-import io.ktor.http.*
+import io.ktor.client.plugins.ClientRequestException
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import org.application.shikiapp.shared.events.CommentResult
 import org.application.shikiapp.shared.events.ContentDetailEvent
 import org.application.shikiapp.shared.models.data.CommentToCreate
 import org.application.shikiapp.shared.models.states.BaseState
@@ -26,12 +29,12 @@ abstract class ContentDetailViewModel<D, S: BaseState<S>> : BaseViewModel<D, S, 
     private val _openLink = Channel<Unit>()
     val openLink = _openLink.receiveAsFlow()
 
-    private val _commentEvent = Channel<Boolean>()
+    private val _commentEvent = Channel<CommentResult>()
     val commentEvent = _commentEvent.receiveAsFlow()
 
     private val _commentParams = MutableStateFlow(CommentParams())
 
-    val comments = _commentParams.flatMapLatest { (topicId, _, type) ->
+    val comments = _commentParams.flatMapLatest { (val topicId, val type) ->
         if (topicId == null) flowOf(
             PagingData.empty(
                 sourceLoadStates = LoadStates(
@@ -83,9 +86,12 @@ abstract class ContentDetailViewModel<D, S: BaseState<S>> : BaseViewModel<D, S, 
 
                 val request = Network.profile.createComment(newComment)
 
-                _commentEvent.send(request.status == HttpStatusCode.Created)
+                _commentEvent.send(if (request.status == HttpStatusCode.Created) CommentResult.Saved else CommentResult.Error)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-                _commentEvent.send(false)
+                ensureActive()
+                _commentEvent.send(CommentResult.Error)
             } finally {
                 commentsPagingSource?.invalidate()
                 updateState { it.updateSendingState(false) }
@@ -100,11 +106,14 @@ abstract class ContentDetailViewModel<D, S: BaseState<S>> : BaseViewModel<D, S, 
             try {
                 val newComment = CommentToCreate.Comment(body = text)
                 val request = Network.profile.updateComment(id, newComment)
-                val offtopic = !isOfftopicChanged || Network.profile.changeOfftopic(id).status == HttpStatusCode.Created
+                val saved = request.status == HttpStatusCode.OK && (!isOfftopicChanged || Network.profile.changeOfftopic(id).status == HttpStatusCode.Created)
 
-                _commentEvent.send(request.status == HttpStatusCode.OK && offtopic)
+                _commentEvent.send(if (saved) CommentResult.Saved else CommentResult.Error)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-                _commentEvent.send(false)
+                ensureActive()
+                _commentEvent.send(CommentResult.Error)
             } finally {
                 commentsPagingSource?.invalidate()
                 updateState { it.updateSendingState(false) }
@@ -116,9 +125,12 @@ abstract class ContentDetailViewModel<D, S: BaseState<S>> : BaseViewModel<D, S, 
         viewModelScope.launch {
             try {
                 val request = Network.profile.deleteComment(id)
-                _commentEvent.send(request.status == HttpStatusCode.OK)
+                _commentEvent.send(if (request.status == HttpStatusCode.OK) CommentResult.Deleted(id) else CommentResult.Error)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-                _commentEvent.send(false)
+                ensureActive()
+                _commentEvent.send(CommentResult.Error)
             } finally {
                 commentsPagingSource?.invalidate()
             }
@@ -131,7 +143,7 @@ abstract class ContentDetailViewModel<D, S: BaseState<S>> : BaseViewModel<D, S, 
                 if (favoured) Network.profile.deleteFavourite(type.toValue(), id)
                 else Network.profile.addFavourite(type.toValue(), id, kind)
             } catch (_: Exception) {
-
+                ensureActive()
             } finally {
                 loadData()
             }
