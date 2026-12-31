@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
-
 package org.application.shikiapp.shared.ui.templates
 
 import androidx.compose.foundation.layout.*
@@ -12,8 +10,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collectLatest
 import org.application.shikiapp.shared.ui.theme.Icons
@@ -53,7 +49,6 @@ fun ScaffoldSearchBar(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             InteractiveAppBarWithSearch(
-                state = searchState,
                 navigationIcon = navigationIcon,
                 actions = actions,
                 inputField = {
@@ -90,7 +85,6 @@ fun ScaffoldSearchBar(
 
 @Composable
 private fun InteractiveAppBarWithSearch(
-    state: SearchBarState,
     inputField: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
     navigationIcon: @Composable (() -> Unit)? = null,
@@ -116,10 +110,12 @@ private fun InteractiveAppBarWithSearch(
 
             inputField?.let {
                 Box(Modifier.weight(1f)) {
-                    InteractiveSearchBar(
-                        state = state,
-                        inputField = it,
+                    Surface(
+                        content = it,
                         shape = shape,
+                        color = SearchBarDefaults.colors().containerColor,
+                        tonalElevation = SearchBarDefaults.TonalElevation,
+                        shadowElevation = SearchBarDefaults.ShadowElevation,
                         modifier = Modifier
                             .align(Alignment.Center)
                             .widthIn(360.dp, 720.dp)
@@ -139,25 +135,4 @@ private fun InteractiveAppBarWithSearch(
             }
         }
     }
-}
-
-@Composable
-private fun InteractiveSearchBar(
-    state: SearchBarState,
-    inputField: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    shape: Shape = SearchBarDefaults.inputFieldShape,
-    colors: SearchBarColors = SearchBarDefaults.colors(),
-    tonalElevation: Dp = SearchBarDefaults.TonalElevation,
-    shadowElevation: Dp = SearchBarDefaults.ShadowElevation,
-) {
-    Surface(
-        modifier = modifier.onGloballyPositioned { state.collapsedCoords = it },
-        shape = shape,
-        color = colors.containerColor,
-        contentColor = contentColorFor(colors.containerColor),
-        tonalElevation = tonalElevation,
-        shadowElevation = shadowElevation,
-        content = inputField,
-    )
 }
