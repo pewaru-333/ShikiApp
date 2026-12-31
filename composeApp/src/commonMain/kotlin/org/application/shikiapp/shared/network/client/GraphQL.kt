@@ -1,23 +1,24 @@
 package org.application.shikiapp.shared.network.client
 
-import com.apollographql.apollo.api.Query
+import com.apollographql.apollo.ApolloClient
 import org.application.shikiapp.generated.common.*
 import org.application.shikiapp.generated.common.type.OrderEnum
 import org.application.shikiapp.shared.di.Preferences
+import org.application.shikiapp.shared.models.ui.list.Content
 import org.application.shikiapp.shared.models.ui.mappers.mapper
 import org.application.shikiapp.shared.models.ui.mappers.toContent
 import org.application.shikiapp.shared.utils.enums.Order
+import org.application.shikiapp.shared.utils.extensions.execute
 import org.application.shikiapp.shared.utils.extensions.getRandomTrending
-import org.application.shikiapp.shared.utils.extensions.mapToResult
 import org.application.shikiapp.shared.utils.ui.Formatter
 
-object GraphQL {
+class GraphQL(private val apollo: ApolloClient) {
 
     // ============================================= Anime =============================================
     suspend fun getAnimeList(
         page: Int,
         limit: Int,
-        order: String = Order.RANKED.name.lowercase(),
+        order: Order = Order.RANKED,
         kind: String?,
         status: String?,
         season: String?,
@@ -28,12 +29,11 @@ object GraphQL {
         studio: String?,
         search: String?,
         myList: String? = null
-    ) = getList(
-        mapper = { it.animes.map(AnimeListQuery.Data.Anime::mapper) },
+    ) = apollo.execute(
         query = AnimeListQuery(
             page = page,
             limit = limit,
-            order = OrderEnum.safeValueOf(order),
+            order = OrderEnum.safeValueOf(order.name.lowercase()),
             kind = kind,
             status = status,
             season = season,
@@ -45,30 +45,27 @@ object GraphQL {
             mylist = myList?.takeIf { Preferences.token != null },
             search = search
         )
-    )
+    ).animes.map(AnimeListQuery.Data.Anime::mapper)
 
-    suspend fun getTrending() = Network.apollo.query(AnimeAiringQuery(Formatter.getOngoingSeason()))
-        .execute()
-        .dataAssertNoErrors
-        .animes
-        .map(AnimeAiringQuery.Data.Anime::mapper)
-        .getRandomTrending()
+    suspend fun getCalendarAnime(): Pair<List<Content>, List<Content>> {
+        (val trending, val random) = apollo.execute(CalendarAnimeQuery(Formatter.getOngoingSeason()))
 
-    suspend fun getRandom() = Network.apollo.query(AnimeRandomQuery())
-        .execute()
-        .dataAssertNoErrors
-        .animes
-        .map(AnimeRandomQuery.Data.Anime::mapper)
+        return Pair(
+            second = random.map(CalendarAnimeQuery.Data.Random::mapper),
+            first = trending
+                .getRandomTrending()
+                .map(CalendarAnimeQuery.Data.Trending::mapper)
+        )
+    }
 
-    fun getAnimeGenres() = Network.apollo.query(AnimeGenresQuery()).toFlow()
-        .mapToResult(AnimeGenresQuery.Data::genres)
+    suspend fun getAnimeGenres() = apollo.execute(AnimeGenresQuery()).genres
 
-// ============================================= Manga =============================================
+    // ============================================= Manga =============================================
 
     suspend fun getMangaList(
         page: Int,
         limit: Int,
-        order: String = Order.RANKED.name.lowercase(),
+        order: Order = Order.RANKED,
         kind: String?,
         status: String?,
         season: String?,
@@ -77,12 +74,11 @@ object GraphQL {
         publisher: String?,
         search: String?,
         myList: String? = null
-    ) = getList(
-        mapper = { it.mangas.map(MangaListQuery.Data.Manga::mapper) },
+    ) = apollo.execute(
         query = MangaListQuery(
             page = page,
             limit = limit,
-            order = OrderEnum.safeValueOf(order),
+            order = OrderEnum.safeValueOf(order.name.lowercase()),
             kind = kind,
             status = status,
             season = season,
@@ -92,17 +88,14 @@ object GraphQL {
             mylist = myList?.takeIf { Preferences.token != null },
             search = search
         )
-    )
+    ).mangas.map(MangaListQuery.Data.Manga::mapper)
 
-    fun getMangaGenres() = Network.apollo.query(MangaGenresQuery()).toFlow()
-        .mapToResult(MangaGenresQuery.Data::genres)
+    suspend fun getMangaGenres() = apollo.execute(MangaGenresQuery()).genres
 
-// ============================================= Other =============================================
+    // ============================================= Other =============================================
 
     suspend fun getCharacters(page: Int, limit: Int, search: String?) =
-        getList(CharacterListQuery(page, limit, search)) {
-            it.characters.map(CharacterListQuery.Data.Character::mapper)
-        }
+        apollo.execute(CharacterListQuery(page, limit, search)).characters.map(CharacterListQuery.Data.Character::mapper)
 
     suspend fun getPeople(
         page: Int,
@@ -111,8 +104,7 @@ object GraphQL {
         isSeyu: Boolean?,
         isProducer: Boolean?,
         isMangaka: Boolean?
-    ) = getList(
-        mapper = { it.people.map(PeopleQuery.Data.Person::mapper) },
+    ) = apollo.execute(
         query = PeopleQuery(
             page = page,
             limit = limit,
@@ -121,22 +113,8 @@ object GraphQL {
             isProducer = isProducer,
             isMangaka = isMangaka
         )
-    )
+    ).people.map(PeopleQuery.Data.Person::mapper)
 
-    suspend fun getUsers(page: Int, limit: Int, search: String?) = getList(
-        mapper = { it.users.map(UsersQuery.Data.User::toContent) },
-        query = UsersQuery(
-            page = page,
-            limit = limit,
-            search = search
-        )
-    )
-
-    private suspend fun <T : Query.Data, R> getList(query: Query<T>, mapper: (T) -> List<R>): List<R> {
-        val response = Network.apollo.query(query)
-            .execute()
-            .dataAssertNoErrors
-
-        return mapper(response)
-    }
+    suspend fun getUsers(page: Int, limit: Int, search: String?) =
+        apollo.execute(UsersQuery(page, limit, search)).users.map(UsersQuery.Data.User::toContent)
 }
