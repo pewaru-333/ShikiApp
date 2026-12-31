@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.cachedIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -12,7 +13,6 @@ import org.application.shikiapp.shared.models.ui.AnimeCalendar
 import org.application.shikiapp.shared.models.ui.list.Content
 import org.application.shikiapp.shared.models.ui.mappers.toAnimeContent
 import org.application.shikiapp.shared.models.ui.mappers.toSchedule
-import org.application.shikiapp.shared.network.client.GraphQL
 import org.application.shikiapp.shared.network.client.Network
 import org.application.shikiapp.shared.network.paging.CommonPaging
 import org.application.shikiapp.shared.network.response.Response
@@ -33,24 +33,21 @@ class CalendarViewModel : BaseViewModel<AnimeCalendar, Unit, Unit>() {
             }
 
             try {
-                val (trending, random, schedule) = coroutineScope {
-                    val trending = async { GraphQL.getTrending() }
-                    val random = async { GraphQL.getRandom() }
+                val calendar = coroutineScope {
                     val schedule = async { Network.content.getCalendar().toSchedule() }
+                    val [trending, random] = Network.graphql.getCalendarAnime()
 
-                    Triple(trending.await(), random.await(), schedule.await())
+                    AnimeCalendar(
+                        trending = trending,
+                        random = random,
+                        schedule = schedule.await(),
+                        updates = topicsUpdates
+                    )
                 }
 
-                emit(
-                    state = Response.Success(
-                        data = AnimeCalendar(
-                            trending = trending,
-                            random = random,
-                            schedule = schedule,
-                            updates = topicsUpdates
-                        )
-                    )
-                )
+                emit(Response.Success(calendar))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 emit(Response.Error(e))
             }
