@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -27,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEach
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.application.shikiapp.shared.di.Preferences
 import org.application.shikiapp.shared.models.states.UserRateState
@@ -41,7 +44,6 @@ import org.application.shikiapp.shared.utils.enums.LinkedType
 import org.application.shikiapp.shared.utils.enums.OrderRates
 import org.application.shikiapp.shared.utils.enums.WatchStatus
 import org.application.shikiapp.shared.utils.enums.WindowSize
-import org.application.shikiapp.shared.utils.extensions.pairwise
 import org.application.shikiapp.shared.utils.navigation.Screen
 import org.application.shikiapp.shared.utils.rememberToastState
 import org.application.shikiapp.shared.utils.ui.IWindowSize
@@ -65,35 +67,24 @@ fun UserRates(onNavigate: (Screen) -> Unit, onBack: () -> Unit) {
         pageCount = WatchStatus.entries::size
     )
 
-    val listStates = WatchStatus.entries.map { rememberLazyListState() }
-    val gridStates = WatchStatus.entries.map { rememberLazyGridState() }
-
     val rateState = rememberRateState()
-    val rates by model.rates.collectAsStateWithLifecycle()
     val newRate by model.newRate.collectAsStateWithLifecycle()
+    val ratesResult by model.rates.collectAsStateWithLifecycle()
+    val [freshState, rates] = ratesResult
+    (val search, val order, val direction) = freshState
 
     val type by model.type.collectAsStateWithLifecycle()
-
-    LaunchedEffect(Unit) {
-        snapshotFlow { type }
-            .pairwise()
-            .collectLatest { (old, new) ->
-                if (new != old) {
-                    pagerState.requestScrollToPage(Preferences.userRatesStartWatchStatus.value.ordinal)
-                    listStates.forEach { it.requestScrollToItem(0) }
-                    gridStates.forEach { it.requestScrollToItem(0) }
-                }
-            }
+    val [listStates, gridStates] = key(type, search, order, direction) {
+        val lists = WatchStatus.entries.map { rememberLazyListState() }
+        val grids = WatchStatus.entries.map { rememberLazyGridState() }
+        lists to grids
     }
 
     LaunchedEffect(Unit) {
-        snapshotFlow { ratesState }
-            .pairwise()
-            .collectLatest { (old, new) ->
-                if (new.search != old.search || new.order != old.order || new.direction != old.direction) {
-                    listStates.forEach { it.requestScrollToItem(0) }
-                    gridStates.forEach { it.requestScrollToItem(0) }
-                }
+        snapshotFlow { type }
+            .drop(1)
+            .collect {
+                pagerState.requestScrollToPage(Preferences.userRatesStartWatchStatus.value.ordinal)
             }
     }
 
@@ -325,6 +316,27 @@ private fun Progress(rate: UserRate, type: LinkedType, editable: Boolean, rateSt
 }
 
 @Composable
+private fun RateChip(
+    text: String,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    leadingContent: (@Composable () -> Unit)? = null
+) = Surface(modifier, RoundedCornerShape(6.dp), containerColor, contentColor) {
+    Row(Modifier.padding(6.dp, 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+        leadingContent?.invoke()
+
+        Text(
+            text = text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.labelSmall
+        )
+    }
+}
+
+@Composable
 private fun UserRateCard(
     rate: UserRate,
     type: LinkedType,
@@ -336,9 +348,9 @@ private fun UserRateCard(
     onNavigate: (Screen) -> Unit
 ) = Box(modifier.fillMaxWidth()) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .combinedClickable(
                 enabled = !rateState.isEditing(rate.id),
@@ -364,33 +376,40 @@ private fun UserRateCard(
         ) {
             Text(
                 text = rate.title,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 22.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = 22.sp
-                )
+                style = MaterialTheme.typography.titleMedium
             )
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
 
-            Text(
-                text = stringResource(rate.kindString),
-                style = MaterialTheme.typography.bodySmall.copy(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            )
+            val darkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RateChip(stringResource(rate.kindString))
 
-            Spacer(Modifier.height(4.dp))
+                if (rate.score > 0) {
+                    val starColor = if (darkTheme) Color(0xFFE5B94E) else Color(0xFFD4A017)
+
+                    RateChip(
+                        text = rate.scoreString,
+                        containerColor = if (darkTheme) Color(0xFF423719) else Color(0xFFFFF0CD),
+                        contentColor = if (darkTheme) Color(0xFFF4D58A) else Color(0xFF705300),
+                        leadingContent = { VectorIcon(Icons.Star, Modifier.size(12.dp), starColor) }
+                    )
+                }
+            }
 
             if (rate.rewatchExists) {
-                Text(
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.W500
-                    ),
+                Spacer(Modifier.height(4.dp))
+
+                RateChip(
+                    containerColor = if (darkTheme) Color(0xFF393047) else Color(0xFFE9E2F4),
+                    contentColor = if (darkTheme) Color(0xFFD9C9EF) else Color(0xFF55466F),
                     text = stringResource(
                         formatArgs = arrayOf(rate.rewatches),
                         resource = when (rate.kindEnum.linkedType) {
@@ -401,22 +420,11 @@ private fun UserRateCard(
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
-
-            if (rate.score > 0) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    VectorIcon(Icons.Star, Modifier.size(18.dp), Color(0xFFFFC319))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = rate.scoreString,
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    )
-                }
-            }
-
-            Spacer(Modifier.weight(1f))
+            Spacer(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 8.dp)
+            )
 
             Progress(rate, type, editable, rateState, onIncrement)
         }
@@ -424,16 +432,13 @@ private fun UserRateCard(
 
     AnimatedVisibility(rateState.isEditing(rate.id), Modifier.matchParentSize(), fadeIn(), fadeOut()) {
         Box(
+            content = { CircularProgressIndicator(color = MaterialTheme.colorScheme.onPrimary) },
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.3f))
                 .clickable(false) { /* Отключение клика по карточке под загрузкой */ },
-        ) {
-            CircularProgressIndicator(
-                color = MaterialTheme.colorScheme.onPrimary
-            )
-        }
+        )
     }
 }
 
