@@ -18,11 +18,14 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 object Formatter {
+    val currentTimeZone: TimeZone
+        get() = TimeZoneContext.System.currentTimeZone()
+
     fun convertDate(
         fromMillis: Long = Clock.System.now().toEpochMilliseconds(),
         nowMillis: Long = Clock.System.now().toEpochMilliseconds()
     ): String {
-        val timeZone = TimeZone.currentSystemDefault()
+        val timeZone = currentTimeZone
 
         val fromDate = Instant.fromEpochMilliseconds(fromMillis).toLocalDateTime(timeZone).date
         val nowDate = Instant.fromEpochMilliseconds(nowMillis).toLocalDateTime(timeZone).date
@@ -64,14 +67,14 @@ object Formatter {
 
         val age = run {
             val bYear = birthday.year ?: return@run null
-            val dYear = actualDeathday?.year ?: Clock.System.todayIn(TimeZone.currentSystemDefault()).year
+            val dYear = actualDeathday?.year ?: Clock.System.todayIn(currentTimeZone).year
 
             if (birthday.day != null && birthday.month != null) {
                 val bDate = LocalDate(bYear, birthday.month, birthday.day)
                 val dDate = if (actualDeathday?.day != null && actualDeathday.month != null) {
                     LocalDate(dYear, actualDeathday.month, actualDeathday.day)
                 } else {
-                    if (actualDeathday == null) Clock.System.todayIn(TimeZone.currentSystemDefault()) else null
+                    if (actualDeathday == null) Clock.System.todayIn(currentTimeZone) else null
                 }
 
                 dDate?.let { bDate.yearsUntil(it) } ?: (dYear - bYear)
@@ -136,7 +139,7 @@ object Formatter {
             }
 
             "_" in text -> {
-                val (season, year) = text.split("_", limit = 2)
+                val [season, year] = text.split("_", limit = 2)
                 val seasonMapped = if (season == "fall") "autumn" else season
 
                 formatSeason(Enum.safeValueOf(seasonMapped), year)
@@ -280,7 +283,7 @@ object Formatter {
         }
 
     fun getOngoingSeason(): String {
-        val currentDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
+        val currentDate = Clock.System.todayIn(currentTimeZone)
 
         val currentSeason = Season.entries[currentDate.month.ordinal / 3]
         val previousSeason = Season.entries.getOrNull(currentSeason.ordinal - 1) ?: Season.AUTUMN
@@ -288,7 +291,7 @@ object Formatter {
         val currentYear = currentDate.year
         val previousYear = if (currentSeason == Season.WINTER) currentYear - 1 else currentYear
 
-        val (currentSeasonName, previousSeasonName) = listOf(currentSeason, previousSeason).map {
+        val [currentSeasonName, previousSeasonName] = listOf(currentSeason, previousSeason).map {
             if (it.safeEquals("autumn")) "fall" else it.name.lowercase()
         }
 
@@ -298,7 +301,7 @@ object Formatter {
     fun getNextEpisode(date: Any?): String = when (date) {
         is String -> try {
             Instant.parse(date)
-                .toLocalDateTime(TimeZone.currentSystemDefault())
+                .toLocalDateTime(currentTimeZone)
                 .format("d MMMM, H:mm")
         } catch (_: Exception) {
             BLANK
