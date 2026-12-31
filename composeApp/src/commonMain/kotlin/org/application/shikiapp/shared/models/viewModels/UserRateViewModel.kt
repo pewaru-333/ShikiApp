@@ -4,9 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
-import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
-import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -14,8 +12,8 @@ import kotlinx.coroutines.flow.*
 import kotlinx.serialization.builtins.nullable
 import org.application.shikiapp.shared.di.Preferences
 import org.application.shikiapp.shared.events.RateEvent
-import org.application.shikiapp.shared.models.data.BaseRate
 import org.application.shikiapp.shared.models.data.NewRate
+import org.application.shikiapp.shared.models.data.UserRateItem
 import org.application.shikiapp.shared.models.states.NewRateState
 import org.application.shikiapp.shared.models.states.UserRateUiEvent
 import org.application.shikiapp.shared.models.states.UserRatesState
@@ -28,7 +26,6 @@ import org.application.shikiapp.shared.utils.enums.*
 import org.application.shikiapp.shared.utils.extensions.isDigitsOnly
 import org.application.shikiapp.shared.utils.extensions.safeValueOf
 import org.application.shikiapp.shared.utils.extensions.toDefaultValue
-import org.application.shikiapp.shared.utils.extensions.toIntOrDefault
 import org.application.shikiapp.shared.utils.navigation.Screen
 import org.application.shikiapp.shared.utils.serializableNavType
 import kotlin.reflect.typeOf
@@ -66,7 +63,7 @@ class UserRateViewModel(saved: SavedStateHandle) : ViewModel() {
             old.search == new.search && old.order == new.order && old.direction == new.direction
         }
     ) { response, state ->
-        if (response !is RatesResponse.Success) return@combine emptyMap()
+        if (response !is RatesResponse.Success) return@combine state to emptyMap()
 
         val typeComparator = when (state.order) {
             OrderRates.TITLE -> compareBy(UserRate::title)
@@ -85,12 +82,14 @@ class UserRateViewModel(saved: SavedStateHandle) : ViewModel() {
         val filtered = if (state.search.isBlank()) response.rates
         else response.rates.filter { it.title.contains(state.search, ignoreCase = true) }
 
-        filtered
+        val sortedRates = filtered
             .groupBy { Enum.safeValueOf<WatchStatus>(it.status) }
-            .mapValues { (_, value) -> value.sortedWith(orderComparator) }
+            .mapValues { [_, value] -> value.sortedWith(orderComparator) }
+
+        state to sortedRates
     }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), _ratesState.value to emptyMap())
 
     fun loadRates(type: LinkedType = _type.value) {
         if (userId == null) return
@@ -118,7 +117,7 @@ class UserRateViewModel(saved: SavedStateHandle) : ViewModel() {
                             Network.rates.getMangaRates(userId, page, limit)
                         }.orEmpty()
 
-                        response.mapTo(allRates, BaseRate::mapper)
+                        response.mapTo(allRates, UserRateItem::mapper)
                         page++
                     } while (response.size >= limit)
 
@@ -167,10 +166,13 @@ class UserRateViewModel(saved: SavedStateHandle) : ViewModel() {
     fun setSearch(text: String) = _ratesState.update { it.copy(search = text) }
 
     fun setLinkedType(type: LinkedType) {
-        _type.update { type }
-        _ratesState.update { it.copy(search = BLANK) }
+        if (_type.value == type) return
 
-        reload(type)
+        _type.value = type
+        _ratesState.update { it.copy(search = BLANK, isRefreshing = false) }
+        _response.value = RatesResponse.Loading
+
+        loadRates(type)
     }
 
     fun reload(type: LinkedType = _type.value) {
@@ -201,84 +203,84 @@ class UserRateViewModel(saved: SavedStateHandle) : ViewModel() {
         _ratesState.update { it.copy(showDialog = true) }
     }
 
-    fun create(id: String, targetType: LinkedType, onCreate: () -> Unit, onReload: () -> Unit) {
+    private fun changeRate(
+        onStart: () -> Unit,
+        onReload: () -> Unit,
+        onError: () -> Unit,
+        request: suspend () -> Unit
+    ) {
         viewModelScope.launch {
-            onCreate()
-
+            onStart()
             try {
-                with(newRate.value) {
-                    Network.rates.createRate(
-                        NewRate(
-                            userId = Preferences.userId.value,
-                            targetId = id.toLong(),
-                            targetType = targetType.name.lowercase().replaceFirstChar(Char::uppercase),
-                            status = status.toString().lowercase(),
-                            score = score?.score.toString(),
-                            chapters = chapters,
-                            episodes = episodes,
-                            volumes = volumes,
-                            rewatches = rewatches,
-                            text = text
-                        )
-                    )
-                }
+                request()
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-
-            } finally {
-                withContext(NonCancellable) {
-                    onReload()
-                }
+                ensureActive()
+                onError()
+                return@launch
             }
+            onReload()
         }
     }
 
+    fun create(
+        id: String,
+        targetType: LinkedType,
+        onCreate: () -> Unit,
+        onReload: () -> Unit,
+        onError: () -> Unit
+    ) = changeRate(onCreate, onReload, onError) {
+        Network.rates.createRate(
+            newRate.value.toRequest().copy(
+                userId = Preferences.userId.value,
+                targetId = id.toLong(),
+                targetType = if (targetType == LinkedType.ANIME) "Anime" else "Manga"
+            )
+        )
+    }
+
+    fun update(rateId: String, onUpdate: () -> Unit, onReload: () -> Unit, onError: () -> Unit) =
+        changeRate(onUpdate, onReload, onError) {
+            Network.rates.updateRate(rateId.toLong(), newRate.value.toRequest())
+        }
+
+    fun delete(rateId: String, onDelete: () -> Unit, onReload: () -> Unit, onError: () -> Unit) =
+        changeRate(onDelete, onReload, onError) {
+            Network.rates.delete(rateId.toLong())
+            newRate.emit(NewRateState())
+        }
+
     fun update(rateId: String) {
         viewModelScope.launch {
-            val currentState = _response.value as? RatesResponse.Success ?: return@launch
+            val id = rateId.toLongOrNull() ?: return@launch _rateUiEvent.send(UserRateUiEvent.Error)
+            if (_response.value !is RatesResponse.Success) return@launch
 
-            _rateUiEvent.send(UserRateUiEvent.UpdateStart(rateId.toLong()))
+            _rateUiEvent.send(UserRateUiEvent.UpdateStart(id))
             _ratesState.update { it.copy(showDialog = false) }
 
             try {
-                val request = with(newRate.value) {
-                    Network.rates.updateRate(
-                        id = rateId.toLong(),
-                        newRate = NewRate(
-                            userId = Preferences.userId.value,
-                            status = status.toString().lowercase(),
-                            score = score?.score.toString(),
-                            chapters = chapters.toDefaultValue(),
-                            episodes = episodes.toDefaultValue(),
-                            volumes = volumes.toDefaultValue(),
-                            rewatches = rewatches.toDefaultValue(),
-                            text = text
-                        )
+                val rate = Network.rates.updateRate(id, newRate.value.toRequest(clearEmpty = true))
+
+                _response.update applyRate@{ current ->
+                    if (current !is RatesResponse.Success) return@applyRate current
+                    val index = current.rates.indexOfFirst { it.id == rate.id }
+                    if (index < 0) return@applyRate current
+
+                    val updated = current.rates[index].copy(
+                        status = rate.status,
+                        score = rate.score,
+                        chapters = rate.chapters ?: 0,
+                        episodes = rate.episodes ?: 0,
+                        volumes = rate.volumes ?: 0,
+                        rewatches = rate.rewatches ?: 0,
+                        text = rate.text
                     )
+
+                    RatesResponse.Success(current.rates.toMutableList().apply { this[index] = updated })
                 }
-
-                if (request.status == HttpStatusCode.OK) {
-                    val responseRate = request.body<NewRate>()
-                    val oldRates = currentState.rates
-                    val index = oldRates.indexOfFirst { it.id.toString() == rateId }
-
-                    if (index != -1) {
-                        val updatedRate = oldRates[index].copy(
-                            status = responseRate.status.toString(),
-                            score = responseRate.score.toIntOrDefault(),
-                            chapters = responseRate.chapters.toIntOrDefault(),
-                            episodes = responseRate.episodes.toIntOrDefault(),
-                            volumes = responseRate.volumes.toIntOrDefault(),
-                            rewatches = responseRate.rewatches.toIntOrDefault(),
-                            text = responseRate.text
-                        )
-
-                        val newRates = oldRates.toMutableList().apply { this[index] = updatedRate }
-
-                        _response.emit(RatesResponse.Success(newRates))
-                    }
-                } else {
-                    _rateUiEvent.send(UserRateUiEvent.Error)
-                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 _rateUiEvent.send(UserRateUiEvent.Error)
             } finally {
@@ -287,76 +289,24 @@ class UserRateViewModel(saved: SavedStateHandle) : ViewModel() {
         }
     }
 
-    fun update(rateId: String, onUpdate: () -> Unit, onReload: () -> Unit) {
-        viewModelScope.launch {
-            onUpdate()
-
-            try {
-                with(newRate.value) {
-                    Network.rates.updateRate(
-                        id = rateId.toLong(),
-                        newRate = NewRate(
-                            userId = Preferences.userId.value,
-                            status = status.toString().lowercase(),
-                            score = score?.score.toString(),
-                            chapters = chapters,
-                            episodes = episodes,
-                            volumes = volumes,
-                            rewatches = rewatches,
-                            text = text
-                        )
-                    )
-                }
-            } catch (_: Exception) {
-
-            } finally {
-                withContext(NonCancellable) {
-                    onReload()
-                }
-            }
-        }
-    }
-
     fun delete(rateId: String) {
         viewModelScope.launch {
-            _rateUiEvent.send(UserRateUiEvent.DeleteStart(rateId.toLong()))
+            val id = rateId.toLongOrNull() ?: return@launch _rateUiEvent.send(UserRateUiEvent.Error)
+            _rateUiEvent.send(UserRateUiEvent.DeleteStart(id))
             _ratesState.update { it.copy(showDialog = false) }
 
             try {
-                val request = Network.rates.delete(rateId.toLong())
-
-                if (request.status == HttpStatusCode.NoContent) {
-                    with(_response.value) {
-                        if (this !is RatesResponse.Success) return@launch
-
-                        val updatedRates = rates.filterNot { it.id.toString() == rateId }
-
-                        _response.emit(RatesResponse.Success(updatedRates))
-                    }
-                } else {
-                    _rateUiEvent.send(UserRateUiEvent.Error)
+                Network.rates.delete(id)
+                _response.update { current ->
+                    if (current is RatesResponse.Success) RatesResponse.Success(current.rates.filterNot { it.id == id })
+                    else current
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 _rateUiEvent.send(UserRateUiEvent.Error)
             } finally {
                 _rateUiEvent.send(UserRateUiEvent.DeleteFinish)
-            }
-        }
-    }
-
-    fun delete(rateId: String, onDelete: () -> Unit, onReload: () -> Unit) {
-        viewModelScope.launch {
-            onDelete()
-
-            try {
-                Network.rates.delete(rateId.toLong())
-                newRate.emit(NewRateState())
-            } catch (_: Exception) {
-
-            } finally {
-                withContext(NonCancellable) {
-                    onReload()
-                }
             }
         }
     }
@@ -370,8 +320,6 @@ class UserRateViewModel(saved: SavedStateHandle) : ViewModel() {
 
                 if (!request.status.isSuccess()) {
                     _rateUiEvent.send(UserRateUiEvent.Error)
-                    _rateUiEvent.send(UserRateUiEvent.IncrementFinish)
-
                     return@launch
                 }
 
@@ -391,6 +339,8 @@ class UserRateViewModel(saved: SavedStateHandle) : ViewModel() {
 
                     _response.emit(RatesResponse.Success(newRates))
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 _rateUiEvent.send(UserRateUiEvent.Error)
             } finally {
@@ -453,4 +403,14 @@ class UserRateViewModel(saved: SavedStateHandle) : ViewModel() {
 
         is RateEvent.SetText -> newRate.update { it.copy(text = event.text.orEmpty()) }
     }
+
+    private fun NewRateState.toRequest(clearEmpty: Boolean = false) = NewRate(
+        status = status?.lowercase(),
+        score = score?.score?.toString(),
+        chapters = if (clearEmpty) chapters.toDefaultValue() else chapters,
+        episodes = if (clearEmpty) episodes.toDefaultValue() else episodes,
+        volumes = if (clearEmpty) volumes.toDefaultValue() else volumes,
+        rewatches = if (clearEmpty) rewatches.toDefaultValue() else rewatches,
+        text = text
+    )
 }
