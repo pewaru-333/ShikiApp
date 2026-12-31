@@ -7,6 +7,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerIcon
 import kotlinx.coroutines.delay
 import org.application.shikiapp.shared.events.PlayerEvent
+import org.application.shikiapp.shared.models.ui.AudioTrack
+import org.application.shikiapp.shared.models.ui.PlaylistResult
+import org.application.shikiapp.shared.models.ui.StreamFormat
 import org.application.shikiapp.shared.models.ui.SubtitleTrack
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
@@ -33,7 +36,7 @@ class VideoPlayerState {
     // Громкость, скорость, качество
     var volume by mutableFloatStateOf(1f)
         internal set
-    var speed by mutableFloatStateOf(speedList[2])
+    var speed by mutableFloatStateOf(1f)
         internal set
     var currentQuality by mutableStateOf<Int?>(null)
         internal set
@@ -41,7 +44,7 @@ class VideoPlayerState {
         internal set
 
     // Звук и субтитры
-    var audioTrackIndex by mutableStateOf<Int?>(null)
+    var audioTrack by mutableStateOf<AudioTrack?>(null)
         internal set
     var subtitles by mutableStateOf<List<SubtitleTrack>>(emptyList())
         internal set
@@ -64,6 +67,11 @@ class VideoPlayerState {
 abstract class VideoPlayer {
     val state = VideoPlayerState()
     val controls = VideoPlayerControls()
+    protected var playWhenReady = true
+        private set
+    protected var streamFormat: StreamFormat? = null
+        private set
+    private var fallbackFormat: StreamFormat? = null
 
     abstract val feature: VideoPlayerFeature
 
@@ -73,6 +81,7 @@ abstract class VideoPlayer {
     abstract fun create()
     abstract fun release()
 
+    protected abstract fun onEpisodeChange()
     protected abstract fun onLoadVideo(url: String)
 
 
@@ -101,6 +110,13 @@ abstract class VideoPlayer {
             is PlayerEvent.ChangeQuality -> controls.hideControls()
 
             is PlayerEvent.SelectEpisode -> {
+                state.url = null
+                state.fallbackUrls = emptyList()
+                state.subtitles = emptyList()
+                state.selectedSubtitlesTrack = null
+
+                onEpisodeChange()
+
                 state.totalTime = 0f
                 state.currentTime = 0f
                 state.bufferPercentage = 0f
@@ -120,44 +136,33 @@ abstract class VideoPlayer {
     }
 
 
-    fun loadVideo(
-        url: String,
-        fallback: List<String> = emptyList(),
-        qualityList: List<Int> = emptyList(),
-        trackIndex: Int? = null,
-        subtitles: List<SubtitleTrack> = emptyList(),
-        headers: Map<String, String> = emptyMap()
-    ) {
-        state.url = url
-        state.fallbackUrls = fallback
-        state.headers = headers
-        state.audioTrackIndex = trackIndex
-        state.subtitles = subtitles
+    fun loadVideo(playlist: PlaylistResult, audioTrack: AudioTrack? = null) {
+        playWhenReady = true
 
-        state.totalTime = 0f
-        state.currentTime = 0f
-        state.bufferPercentage = 0f
-        controls.onSetSliderValue(0f)
-
-        state.isLoading = true
-        state.isPlaying = false
-        state.isVideoEnded = false
-
+        state.audioTrack = audioTrack
+        state.subtitles = playlist.subtitles
         state.selectedSubtitlesTrack = null
         state.currentQuality = null
-        state.qualityList = qualityList
+        state.totalTime = 0f
+        state.currentTime = 0f
+        controls.onSetSliderValue(0f)
 
-        controls.hideControls()
-
-        onLoadVideo(url)
+        loadQuality(playlist)
         onLoadSubtitleTrack(0)
     }
 
-    fun loadVideo(url: String, headers: Map<String, String> = state.headers) {
-        val position = state.currentTime
+    fun loadQuality(playlist: PlaylistResult) {
+        streamFormat = playlist.format
+        fallbackFormat = playlist.fallbackFormat
+        state.headers = playlist.headers
+        state.fallbackUrls = playlist.fallbackUrls
+        state.qualityList = playlist.qualityList
 
+        reloadVideo(playlist.url)
+    }
+
+    private fun reloadVideo(url: String) {
         state.url = url
-        state.headers = headers
         state.isLoading = true
         state.isPlaying = false
         state.isVideoEnded = false
@@ -165,19 +170,29 @@ abstract class VideoPlayer {
         controls.hideControls()
 
         onLoadVideo(url)
-        seekTo(position)
     }
 
-//    fun play() {
-//        onPlay()
-//    }
+    fun play() {
+        playWhenReady = true
+
+        onPlay()
+    }
 
     fun pause() {
+        playWhenReady = false
+
         onPause()
     }
 
+    internal fun pauseOnError() {
+        onPause()
+
+        playWhenReady = true
+    }
+
     fun togglePlayPause() {
-        if (state.isPlaying) onPause() else onPlay()
+        if (state.isPlaying || state.isLoading && playWhenReady) pause()
+        else play()
     }
 
     fun setVolume(volume: Float) {
@@ -187,10 +202,10 @@ abstract class VideoPlayer {
     }
 
     fun toggleSpeed() {
-        val nextIndex = (state.speedList.indexOf(state.speed) + 1) % state.speedList.size
-        val newSpeed = state.speedList[nextIndex]
+        val currentSpeed = state.speed
+        val nextSpeed = state.speedList.firstOrNull { it > currentSpeed } ?: state.speedList.first()
 
-        onSetSpeed(newSpeed)
+        onSetSpeed(nextSpeed)
     }
 
     fun seekTo(seconds: Float) {
@@ -227,19 +242,13 @@ abstract class VideoPlayer {
     fun playNext() {
         val nextUrl = state.fallbackUrls.firstOrNull()
         if (nextUrl == null) {
-            state.isPlaying = false
-            state.isLoading = false
+            onEvent(PlayerEvent.Error)
             return
         }
 
-        loadVideo(
-            url = nextUrl,
-            fallback = state.fallbackUrls.drop(1),
-            qualityList = state.qualityList,
-            trackIndex = state.audioTrackIndex,
-            subtitles = state.subtitles,
-            headers = state.headers
-        )
+        streamFormat = fallbackFormat
+        state.fallbackUrls = state.fallbackUrls.drop(1)
+        reloadVideo(nextUrl)
     }
 
 
@@ -253,8 +262,6 @@ abstract class VideoPlayer {
 
     protected fun updateSpeed(speed: Float) {
         state.speed = speed
-
-        controls.setSpeedLabel(speed)
     }
 
     protected fun updateSubtitleTrack(index: Int) {
@@ -264,11 +271,9 @@ abstract class VideoPlayer {
 
     @Stable
     inner class VideoPlayerControls {
-        internal val speedLabels = state.speedList.map { "${it}x" }
-
         val sliderInteractionSource = MutableInteractionSource()
         val pointerHoverIcon: PointerIcon
-            get() = if (isControlsVisible) PointerIcon.Default else feature.pointerIcon
+            get() = if (isControlsVisible || state.isVideoEnded) PointerIcon.Default else feature.pointerIcon
 
         val isControlsFocusable: Boolean
             get() = !feature.isTV || !isControlsVisible
@@ -288,8 +293,8 @@ abstract class VideoPlayer {
         var isSliderDragging by mutableStateOf(false)
             private set
 
-        var speedLabel by mutableStateOf(speedLabels[2])
-            private set
+        val speedLabel: String
+            get() = "${state.speed}x"
         var sliderValue by mutableFloatStateOf(0f)
             private set
         var interactionMillis by mutableLongStateOf(0L)
@@ -337,10 +342,6 @@ abstract class VideoPlayer {
             isVolumeDragging = false
         }
 
-        internal fun setSpeedLabel(newSpeed: Float) {
-            speedLabel = speedLabels[state.speedList.indexOf(newSpeed)]
-        }
-
         fun onSetSliderValue(percent: Float) {
             sliderValue = percent
         }
@@ -382,21 +383,24 @@ abstract class VideoPlayer {
                 }
             }
 
-            LaunchedEffect(state.volume) {
+            LaunchedEffect(state.volume, isVolumeDragging) {
                 if (isVolumeDragging) {
                     delay(2.seconds)
                     isVolumeDragging = false
                 }
             }
 
-            LaunchedEffect(expandedQuality, expandedSubtitles) {
-                if (expandedQuality || expandedSubtitles) {
-                    refreshInteractionMillis()
-                }
-            }
+            val canHide = isControlsVisible &&
+                    state.isPlaying &&
+                    !state.isVideoEnded &&
+                    !isSliderDragging &&
+                    !isVolumeDragging &&
+                    !expandedEpisodes &&
+                    !expandedQuality &&
+                    !expandedSubtitles
 
-            LaunchedEffect(isControlsVisible, state.isPlaying, isSliderDragging, isVolumeDragging, expandedEpisodes, interactionMillis) {
-                if (isControlsVisible && state.isPlaying && !isSliderDragging && !isVolumeDragging && !expandedEpisodes) {
+            LaunchedEffect(canHide, interactionMillis) {
+                if (canHide) {
                     delay(feature.visibilityDelay.milliseconds)
                     hideControls()
                 }
@@ -430,6 +434,7 @@ expect class VideoPlayerController : VideoPlayer {
     override fun create()
     override fun release()
 
+    override fun onEpisodeChange()
     override fun onLoadVideo(url: String)
     override fun onPlay()
     override fun onPause()
