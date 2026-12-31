@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFlexBoxApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class)
 
 package org.application.shikiapp.shared.screens
 
@@ -230,7 +230,7 @@ private fun VideoPicker(
 
             slideIntoContainer(direction) togetherWith slideOutOfContainer(direction)
         }
-    ) { (step, pickerState) ->
+    ) { [step, pickerState] ->
         when (step) {
             PickerStep.SOURCES -> Sources(pickerState.sources, lazySources, onSelectSource)
             PickerStep.VOICES -> Voices(pickerState.voices, pickerState.isEpisodesLoading, lazyVoices, onSelectVoice)
@@ -259,14 +259,15 @@ private fun Sources(
 ) {
     if (sources.isNotEmpty()) {
         LazyColumn(Modifier.fillMaxSize(), listState) {
-            items(sources, VideoSourceData::type) { source ->
+            items(sources, VideoSourceData::type) { (val type, val voices) ->
                 ListItem(
-                    onClick = { onSelectSource(source.type) },
+                    onClick = { onSelectSource(type) },
+                    verticalAlignment = Alignment.CenterVertically,
                     trailingContent = { VectorIcon(Icons.KeyboardArrowRight) },
-                    supportingContent = { Text(pluralStringResource(Res.plurals.plural_count_variants, source.voices.size, source.voices.size)) },
+                    supportingContent = { Text(pluralStringResource(Res.plurals.plural_count_variants, voices.size, voices.size)) },
                     content = {
                         Text(
-                            text = stringResource(source.type.title),
+                            text = stringResource(type.title),
                             overflow = TextOverflow.Ellipsis,
                             maxLines = 1,
                         )
@@ -328,6 +329,7 @@ private fun Voices(
             items(voices) { item ->
                 ListItem(
                     onClick = { onSelectVoice(item.id) },
+                    verticalAlignment = Alignment.CenterVertically,
                     trailingContent = { VectorIcon(Icons.KeyboardArrowRight) },
                     content = {
                         Text(
@@ -408,7 +410,7 @@ private fun Episodes(episodes: List<EpisodeModel>, listState: LazyListState, onL
         items(episodes, { Pair(it.number, it.link) }) { item ->
             ListItem(
                 onClick = { onLoadVideo(item) },
-                verticalAlignment = if (item.title == null) Alignment.CenterVertically else ListItemDefaults.verticalAlignment(),
+                verticalAlignment = Alignment.CenterVertically,
                 trailingContent = { VectorIcon(Icons.KeyboardArrowRight) },
                 content = {
                     Text(
@@ -470,22 +472,15 @@ private fun Player(state: WatchState, commands: Flow<PlayerEvent.Command>, onEve
     LaunchedEffect(controller, commands) {
         commands.collectLatest {
             when (it) {
-                is PlayerEvent.Command.LoadQuality -> controller.loadVideo(it.url, it.headers)
-                is PlayerEvent.Command.LoadVideo -> controller.loadVideo(
-                    url = it.episodeModel.link,
-                    fallback = it.episodeModel.fallback,
-                    qualityList = it.episodeModel.qualityList,
-                    trackIndex = it.episodeModel.audioIndex,
-                    subtitles = it.episodeModel.subtitles,
-                    headers = it.episodeModel.videoHeaders
-                )
+                is PlayerEvent.Command.LoadQuality -> controller.loadQuality(it.playlist)
+                is PlayerEvent.Command.LoadVideo -> controller.loadVideo(it.playlist, it.audioTrack)
             }
         }
     }
 
     LaunchedEffect(state.isVideoError) {
         if (state.isVideoError) {
-            controller.pause()
+            controller.pauseOnError()
             controller.controls.hideControls()
         }
     }
@@ -773,8 +768,11 @@ private fun BoxScope.TimeCurrentSliderTimeTotal(controller: VideoPlayerControlle
             style = MaterialTheme.typography.bodyMedium
         )
 
+        val state = rememberSliderState(controller.controls.sliderValue)
+        state.value = controller.controls.sliderValue
+
         Slider(
-            value = controller.controls.sliderValue,
+            state = state,
             interactionSource = controller.controls.sliderInteractionSource,
             onValueChange = controller.controls::onSetSliderValue,
             onValueChangeFinished = controller.controls::onSliderActionFinished,
@@ -897,8 +895,8 @@ private fun VideoControls(state: WatchState, controller: VideoPlayerController, 
 
                     Quality(controller)
 
-                    if (state.subtitles.isNotEmpty()) {
-                        Subtitles(state, controller)
+                    if (controller.state.subtitles.isNotEmpty()) {
+                        Subtitles(controller)
                     }
 
                     state.currentVoice?.let {
@@ -1057,7 +1055,14 @@ private fun GestureEvents(controller: VideoPlayerController) {
 @Composable
 private fun Quality(controller: VideoPlayerController) = BoxWithConstraints {
     controller.state.currentQuality?.let { quality ->
-        ButtonFocused("${quality}p", onClick = controller.controls::toggleQuality)
+        ButtonFocused(
+            content = "${quality}p",
+            onClick = {
+                if (controller.state.qualityList.size > 1) {
+                    controller.controls.toggleQuality()
+                }
+            }
+        )
     }
 
     MenuPlayerItems(
@@ -1072,7 +1077,7 @@ private fun Quality(controller: VideoPlayerController) = BoxWithConstraints {
 }
 
 @Composable
-private fun Subtitles(state: WatchState, controller: VideoPlayerController) = BoxWithConstraints {
+private fun Subtitles(controller: VideoPlayerController) = BoxWithConstraints {
     ButtonFocused(
         content = Icons.Subtitles,
         onClick = controller.controls::toggleSubtitles,
@@ -1081,7 +1086,7 @@ private fun Subtitles(state: WatchState, controller: VideoPlayerController) = Bo
     )
 
     MenuPlayerItems(
-        items = state.subtitles,
+        items = controller.state.subtitles,
         expanded = controller.controls.expandedSubtitles,
         onItemClick = { index, _ -> controller.showSubtitles(index) },
         itemSelected = { index, item -> index == 0 && controller.state.selectedSubtitlesTrack == null || item.name == controller.state.selectedSubtitlesTrack },
