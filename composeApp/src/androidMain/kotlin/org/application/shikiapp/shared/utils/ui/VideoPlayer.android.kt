@@ -60,7 +60,7 @@ import org.application.shikiapp.shared.utils.ui.subtitles.SubtitleView
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 
-@UnstableApi
+@OptIn(UnstableApi::class)
 actual class VideoPlayerController(private val activity: ComponentActivity): VideoPlayer(), VideoPlayer.VideoPlayerPictureInPicture {
     val assHandler = AssHandler(AssRenderType.OVERLAY_OPEN_GL)
     private val assParserFactory = AssSubtitleParserFactory(assHandler)
@@ -182,7 +182,7 @@ actual class VideoPlayerController(private val activity: ComponentActivity): Vid
         }
 
         override fun onTracksChanged(tracks: Tracks) {
-            state.audioTrackIndex?.let(::onLoadAudioTrack)
+            state.audioTrack?.index?.let(::onLoadAudioTrack)
 
             val index = state.subtitles
                 .indexOfFirst { it.name == state.selectedSubtitlesTrack }
@@ -202,16 +202,21 @@ actual class VideoPlayerController(private val activity: ComponentActivity): Vid
         }
     }
 
+    actual override fun onEpisodeChange() {
+        player.pause()
+        player.clearMediaItems()
+    }
+
     actual override fun onLoadVideo(url: String) {
         val dataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(state.headers.getOrDefault("User-Agent", BLANK))
             .setDefaultRequestProperties(state.headers)
             .setAllowCrossProtocolRedirects(true)
 
-        val subtitleConfigs = state.subtitles.mapIndexedNotNull { index, subtitleTrack ->
-            if (index == 0) return@mapIndexedNotNull null
+        val subtitleConfigs = state.subtitles.mapIndexedNotNull { i, (val name, val link = url) ->
+            if (i == 0) return@mapIndexedNotNull null
 
-            val mimeType = when (MimeTypeMap.getFileExtensionFromUrl(subtitleTrack.url).lowercase()) {
+            val mimeType = when (MimeTypeMap.getFileExtensionFromUrl(link).lowercase()) {
                 "vtt" -> MimeTypes.TEXT_VTT
                 "ssa", "ass" -> MimeTypes.TEXT_SSA
                 "srt" -> MimeTypes.APPLICATION_SUBRIP
@@ -219,10 +224,10 @@ actual class VideoPlayerController(private val activity: ComponentActivity): Vid
                 else -> MimeTypes.TEXT_UNKNOWN
             }
 
-            MediaItem.SubtitleConfiguration.Builder(subtitleTrack.url.toUri())
-                .setId((index + 1024).toString())
+            MediaItem.SubtitleConfiguration.Builder(link.toUri())
+                .setId((i + 1024).toString())
                 .setMimeType(mimeType)
-                .setLabel(subtitleTrack.name)
+                .setLabel(name)
                 .build()
         }
 
@@ -236,10 +241,12 @@ actual class VideoPlayerController(private val activity: ComponentActivity): Vid
             .setSubtitleParserFactory(assParserFactory)
             .createMediaSource(mediaItem)
 
+        val position = if (state.currentTime > 0f) (state.currentTime * 1000).toLong()
+        else C.TIME_UNSET
 
-        player.setMediaSource(mediaSource)
+        player.setMediaSource(mediaSource, position)
+        player.playWhenReady = playWhenReady
         player.prepare()
-        player.play()
     }
 
     actual override fun create() {
@@ -338,12 +345,12 @@ actual class VideoPlayerController(private val activity: ComponentActivity): Vid
     }
 
     internal fun playPiP() {
-        onPlay()
+        play()
         activity.setPictureInPictureParams(createPipParams())
     }
 
     internal fun pausePiP() {
-        onPause()
+        pause()
         activity.setPictureInPictureParams(createPipParams())
     }
 
@@ -403,7 +410,6 @@ actual class VideoPlayerController(private val activity: ComponentActivity): Vid
     }
 }
 
-@OptIn(UnstableApi::class)
 @Composable
 actual fun rememberVideoPlayerController(onEvent: (PlayerEvent) -> Unit): VideoPlayerController {
     val activity = LocalActivity.current as? ComponentActivity ?: throw ActivityNotFoundException()
