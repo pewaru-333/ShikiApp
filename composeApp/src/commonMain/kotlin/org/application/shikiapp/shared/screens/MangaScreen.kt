@@ -18,12 +18,14 @@ import org.application.shikiapp.shared.network.response.Response.Success
 import org.application.shikiapp.shared.ui.templates.*
 import org.application.shikiapp.shared.utils.enums.LinkedType
 import org.application.shikiapp.shared.utils.navigation.Screen
+import org.application.shikiapp.shared.utils.rememberToastState
 import org.application.shikiapp.shared.utils.ui.rememberCommentListState
 import org.application.shikiapp.shared.utils.viewModel
 import org.jetbrains.compose.resources.stringResource
 import shikiapp.composeapp.generated.resources.Res
 import shikiapp.composeapp.generated.resources.text_authors
 import shikiapp.composeapp.generated.resources.text_characters
+import shikiapp.composeapp.generated.resources.text_error
 
 @Composable
 fun MangaScreen(onNavigate: (Screen) -> Unit, back: () -> Unit) {
@@ -70,6 +72,12 @@ private fun MangaView(
     val rateModel = viewModel(::UserRateViewModel)
     val rate = manga.userRate.getValue()
     val newRate by rateModel.newRate.collectAsStateWithLifecycle()
+    val toast = rememberToastState()
+
+    fun onRateError() {
+        onEvent(ContentDetailEvent.Media.RestoreRate(rate))
+        toast.onShow(Res.string.text_error)
+    }
 
     val authorsState = rememberLazyListState()
     val charactersState = rememberLazyListState()
@@ -192,21 +200,24 @@ private fun MangaView(
                     id = manga.id,
                     targetType = type,
                     onCreate = { onEvent(ContentDetailEvent.Media.ChangeRate) },
-                    onReload = { onEvent(ContentDetailEvent.Media.CreateRate) }
+                    onReload = { onEvent(ContentDetailEvent.Media.CreateRate) },
+                    onError = ::onRateError
                 )
             },
             onUpdate = {
                 rateModel.update(
                     rateId = rate?.id.toString(),
                     onUpdate = { onEvent(ContentDetailEvent.Media.ChangeRate) },
-                    onReload = { onEvent(ContentDetailEvent.Media.CreateRate) }
+                    onReload = { onEvent(ContentDetailEvent.Media.CreateRate) },
+                    onError = ::onRateError
                 )
             },
             onDelete = {
                 rateModel.delete(
                     rateId = rate?.id.toString(),
                     onDelete = { onEvent(ContentDetailEvent.Media.ChangeRate) },
-                    onReload = { onEvent(ContentDetailEvent.Media.DeleteRate) }
+                    onReload = { onEvent(ContentDetailEvent.Media.DeleteRate) },
+                    onError = ::onRateError
                 )
             }
         )
