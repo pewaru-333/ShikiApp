@@ -46,29 +46,23 @@ import shikiapp.composeapp.generated.resources.text_video
 @Composable
 fun HtmlContent(commentContent: List<CommentContent>?) {
     var imageIndex by remember(commentContent) { mutableStateOf<Int?>(null) }
-
-    val allImages = remember(commentContent) {
-        commentContent?.flattenImages() ?: emptyList()
-    }
-    val imageUrls = remember(allImages) {
-        allImages.map { it.fullUrl?.takeIf(String::isNotBlank) ?: it.previewUrl }
-    }
+    var imageUrls by remember(commentContent) { mutableStateOf(emptyList<String>()) }
 
     Column {
         commentContent?.fastForEach { item ->
             RenderContent(
                 content = item,
                 onImageClick = { image ->
-                    val index = allImages.indexOfFirst { it === image }
-                    if (index != -1) {
+                    commentContent.openGallery(image) { images, index ->
                         imageIndex = index
+                        imageUrls = images.map { (val previewUrl, val fullUrl) -> fullUrl?.takeIf(String::isNotBlank) ?: previewUrl }
                     }
                 }
             )
         }
     }
 
-    if (allImages.isNotEmpty()) {
+    if (imageUrls.isNotEmpty()) {
         DialogImages(
             images = imageUrls,
             initialIndex = imageIndex ?: 0,
@@ -424,20 +418,23 @@ fun LazyListScope.htmlContent(
 ) {
     if (contentList.isEmpty()) return
 
-    val images = contentList.flattenImages()
-
     items(
         items = contentList,
         contentType = { it::class }
     ) { item ->
         RenderContent(
             content = item,
-            onImageClick = { clickedImage ->
-                val index = images.indexOfFirst { it === clickedImage }
-                if (index != -1) {
-                    onImageClick(images, index)
-                }
-            }
+            onImageClick = { image -> contentList.openGallery(image, onImageClick) }
         )
     }
+}
+
+private inline fun List<CommentContent>.openGallery(
+    image: CommentContent.ImageContent,
+    onImageClick: (List<CommentContent.ImageContent>, Int) -> Unit
+) {
+    val images = flattenImages()
+    val index = images.indexOfFirst { it === image }
+
+    if (index != -1) onImageClick(images, index)
 }
