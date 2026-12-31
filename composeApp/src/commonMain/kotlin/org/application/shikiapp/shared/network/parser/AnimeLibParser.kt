@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.io.IOException
 import org.application.shikiapp.shared.di.Preferences
 import org.application.shikiapp.shared.models.ui.PlaylistResult
+import org.application.shikiapp.shared.models.ui.StreamFormat
 import org.application.shikiapp.shared.models.ui.SubtitleTrack
 import org.application.shikiapp.shared.network.client.Network
 import org.application.shikiapp.shared.utils.basicJson
@@ -32,15 +33,15 @@ class AnimeLibParser private constructor(client: HttpClient) : BaseParser(client
     }
 
     override suspend fun getPlaylistLink(parseUrl: String, quality: Int): PlaylistResult {
-        val (episodeId, team) = parseUrl.split(",", limit = 2)
+        val [episodeId, team] = parseUrl.split(",", limit = 2)
 
         val detailResponse = getEpisodeDetails(episodeId)
 
-        val targetPlayer = detailResponse.data.players.firstOrNull {
+        (val video, val subtitles) = detailResponse.data.players.firstOrNull {
             it.player.equals("Animelib", ignoreCase = true) && it.team?.id == team.toLongOrNull()
         } ?: throw IOException()
 
-        val sortedQualities = targetPlayer.video?.quality.orEmpty()
+        val sortedQualities = video?.quality.orEmpty()
             .filterTo(ArrayList()) { it.href.isNotBlank() }
             .also { it.sortByDescending(AnimeLibVideoQuality::quality) }
 
@@ -54,7 +55,7 @@ class AnimeLibParser private constructor(client: HttpClient) : BaseParser(client
             urls.addAll(videoUrls(item.href))
         }
 
-        val subtitleTracks = targetPlayer.subtitles.mapIndexedNotNull { index, sub ->
+        val subtitleTracks = subtitles.mapIndexedNotNull { index, sub ->
             when (val format = sub.format.lowercase()) {
                 "vtt", "srt", "ass", "ssa" -> SubtitleTrack(
                     name = "${format.uppercase()} ${index + 1}",
@@ -67,6 +68,8 @@ class AnimeLibParser private constructor(client: HttpClient) : BaseParser(client
 
         return PlaylistResult(
             url = urls.first(),
+            format = StreamFormat.MP4,
+            fallbackFormat = StreamFormat.MP4,
             fallbackUrls = urls.drop(1),
             qualityList = sortedQualities.map(AnimeLibVideoQuality::quality),
             subtitles = subtitleTracks,

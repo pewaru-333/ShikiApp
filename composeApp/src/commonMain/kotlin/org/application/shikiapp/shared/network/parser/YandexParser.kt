@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.io.IOException
 import kotlinx.serialization.json.*
+import org.application.shikiapp.generated.common.AnimePlaybackQuery.Data.Anime
 import org.application.shikiapp.shared.models.ui.*
 import org.application.shikiapp.shared.network.client.Network
 import org.application.shikiapp.shared.network.parser.yandex.YandexMapping
@@ -28,94 +29,30 @@ class YandexParser private constructor(client: HttpClient, override val token: S
     private val manifestMutex = Mutex()
     private var manifest: Pair<String, String>? = null
     private val queries = HashMap<String, String>()
-    private val episodes = HashMap<String, List<EpisodeModel>>()
+    private val episodes = LinkedHashMap<String, List<EpisodeModel>>()
 
-    override suspend fun searchById(id: String) = Unit
+    override suspend fun searchById(id: String) = searchById(id) { null }
 
-    suspend fun searchById(id: String, targetSeason: Int, episodeCount: Int?, isSeries: Boolean): VideoSourceData {
-        val catalogId = id
-            .toLongOrNull()
-            ?.takeIf { it > 0 }
-            ?: return VideoSourceData(VideoSource.YANDEX, emptyList())
-
-        val catalog = catalog(catalogId, isSeries)
-        val contentId = catalog.string("contentId") ?: throw IOException()
-
-        val film = if (!isSeries) catalog else filmPage(contentId, 1, 1)
-        val seasons = if (!isSeries) emptyList() else {
-            val available = ArrayList<YandexSeason>()
-
-            for (value in film.obj("seasons").array("items")) {
-                val season = value as? JsonObject ?: continue
-                val number = season.int("number") ?: continue
-                val count = season.obj("episodes").int("total") ?: continue
-                val seasonId = season.string("contentId") ?: continue
-                if (number > 0 && count > 0) {
-                    available.add(YandexSeason(number, seasonId, count, 1))
-                }
-            }
-
-            available.sortBy(YandexSeason::number)
-            YandexMapping.selectSeasons(available, targetSeason, episodeCount)
+    suspend fun searchById(id: String, fallback: suspend () -> KodikResultItem?): VideoSourceData {
+        val anime = YandexMapping.getAnime(id) ?: return VideoSourceData(VideoSource.YANDEX, emptyList())
+        val contentId = YandexMapping.kinopoiskId(anime) ?: run {
+            (val type, val kinopoiskId) = fallback() ?: return VideoSourceData(VideoSource.YANDEX, emptyList())
+            val catalogId = kinopoiskId?.toLongOrNull() ?: throw IOException()
+            val catalog = catalog(catalogId, type.endsWith("serial"))
+            if (catalog.obj("seasonsOnline").int("total") == 0) throw IOException()
+            catalog.string("contentId") ?: throw IOException()
         }
 
-        if (isSeries && seasons.isEmpty()) {
-            return VideoSourceData(VideoSource.YANDEX, emptyList())
+        val film = filmPage(contentId)
+        val items = when (film.string("__typename")) {
+            "Film" -> listOf(EpisodeModel(number = 1, link = contentId, title = film.obj("title").string("localized")))
+            "TvSeries" -> loadEpisodes(film, contentId, anime)
+            else -> emptyList()
         }
+        if (items.isEmpty()) return VideoSourceData(VideoSource.YANDEX, emptyList())
 
-        val firstId = if (!isSeries) contentId
-        else {
-            val firstSeason = seasons.first().number
-            val firstEpisode = if (firstSeason == 1) film else filmPage(contentId, firstSeason, 1)
-            firstEpisode.obj("episode").string("contentId") ?: throw IOException()
-        }
-
-        val stream = resolve(firstId)
-        val manifest = if (stream.second != "HLS") BLANK else loadManifest(stream.first)
-
-        val cacheKey = "$catalogId/$targetSeason/$episodeCount/$isSeries"
-        var items = mutex.withLock { episodes[cacheKey] }
-        if (items == null) {
-            val metadata = HashMap<Int, EpisodeModel>()
-            if (isSeries) {
-                val semaphore = Semaphore(2)
-                val batches = coroutineScope {
-                    seasons.map { season ->
-                        async { semaphore.withPermit { loadSeason(season) } }
-                    }.awaitAll()
-                }
-                for (batch in batches) {
-                    for (episode in batch) {
-                        metadata[episode.number] = episode
-                    }
-                }
-            }
-
-            items = buildList {
-                if (!isSeries) {
-                    add(
-                        element = EpisodeModel(
-                            number = 1,
-                            link = contentId,
-                            title = catalog.obj("title").string("localized")
-                        )
-                    )
-                }
-                for (season in seasons) {
-                    for (number in 1..season.count) {
-                        val absolute = season.firstEpisode + number - 1
-                        add(
-                            element = metadata[absolute] ?: EpisodeModel(
-                                number = absolute,
-                                link = "$contentId/${season.number}/$number"
-                            )
-                        )
-                    }
-                }
-            }
-
-            mutex.withLock { episodes[cacheKey] = items }
-        }
+        val [url, format] = resolve(episodeId(items.first().link))
+        val manifest = if (format == StreamFormat.HLS) loadManifest(url) else BLANK
 
         val availableMetadata = film
             .obj("ott")
@@ -139,13 +76,14 @@ class YandexParser private constructor(client: HttpClient, override val token: S
 
         return VideoSourceData(
             type = VideoSource.YANDEX,
-            voices = audio.mapIndexed { index, (name, language) ->
+            voices = audio.mapIndexed { index, [name, language] ->
+                val track = AudioTrack(index, name, language)
                 VideoVoice(
                     id = "$language:$index",
                     title = ResourceText.StaticString(name),
                     hasDubbers = !language.startsWith("jpn"),
                     hasSubtitles = subtitles,
-                    episodes = items.map { it.copy(audioIndex = index) },
+                    episodes = items.map { it.copy(audioTrack = track) },
                     quality = null,
                     lastEpisode = lastEpisode
                 )
@@ -165,15 +103,55 @@ class YandexParser private constructor(client: HttpClient, override val token: S
         )
     }
 
-    private suspend fun loadSeason(season: YandexSeason): List<EpisodeModel> {
-        val items = HashMap<String, EpisodeModel>()
-        val numbers = HashSet<Int>()
-        var offset = 0
+    private suspend fun loadEpisodes(film: JsonObject, contentId: String, anime: Anime): List<EpisodeModel> {
+        if (film.obj("seasonsOnline").int("total") == 0) return emptyList()
+        val seasons = film.obj("seasons").array("items").mapNotNull { value ->
+            val season = value as? JsonObject ?: return@mapNotNull null
+            val number = season.int("number") ?: return@mapNotNull null
+            val count = season.obj("episodes").int("total") ?: return@mapNotNull null
+            val id = season.string("contentId") ?: return@mapNotNull null
+            if (number > 0 && count > 0) YandexSeason(number, id, count) else null
+        }.sortedBy(YandexSeason::number)
 
-        while (true) {
+        if (seasons.isEmpty() || seasons.indices.any { seasons[it].number != it + 1 }) return emptyList()
+        val total = seasons.sumOf(YandexSeason::count)
+        val key = "$contentId/${anime.id}/${anime.episodes}/$total"
+        mutex.withLock { episodes[key]?.let { return it } }
+
+        val range = if (anime.episodes == 0 && seasons.size == 1) 1..total
+        else YandexMapping.episodeRange(anime, contentId, total) ?: return emptyList()
+
+        val items = coroutineScope {
+            val semaphore = Semaphore(2)
+            var offset = 0
+            seasons.mapNotNull { season ->
+                val first = maxOf(1, range.first - offset)
+                val last = minOf(season.count, range.last - offset)
+                val shift = offset - range.first + 1
+                offset += season.count
+                if (first > last) return@mapNotNull null
+
+                async { semaphore.withPermit { loadSeason(contentId, season, first..last, shift) } }
+            }.awaitAll().flatten()
+        }
+
+        mutex.withLock {
+            if (episodes.size >= 16) episodes.remove(episodes.keys.first())
+            episodes[key] = items
+        }
+
+        return items
+    }
+
+    private suspend fun loadSeason(seriesId: String, season: YandexSeason, range: IntRange, shift: Int): List<EpisodeModel> {
+        val items = HashMap<Int, EpisodeModel>()
+        val ids = HashSet<String>()
+        var offset = range.first - 1
+
+        while (offset < range.last) {
             val variables = buildJsonObject {
                 put("contentId", season.contentId)
-                put("limit", 50)
+                put("limit", minOf(50, range.last - offset))
                 put("offset", offset)
                 put("withUserData", false)
             }
@@ -190,22 +168,16 @@ class YandexParser private constructor(client: HttpClient, override val token: S
             val batch = page.array("items")
             if (batch.isEmpty()) break
 
-            val previousSize = items.size
             for (value in batch) {
                 val episode = value as? JsonObject ?: throw IOException()
                 val number = episode.int("number") ?: throw IOException()
                 val contentId = episode.string("contentId") ?: throw IOException()
                 val episodeSeason = episode.obj("season")
                 if (
-                    number !in 1..season.count ||
+                    number !in range || number in items || !ids.add(contentId) ||
                     episodeSeason.int("number") != season.number ||
                     episodeSeason.string("contentId") != season.contentId
                 ) throw IOException()
-
-                val absolute = season.firstEpisode + number - 1
-                val previous = items[contentId]
-                if (previous != null && previous.number != absolute) throw IOException()
-                if (previous == null && !numbers.add(absolute)) throw IOException()
 
                 val title = episode.obj("title")
                 val cover = episode.obj("cover")
@@ -213,37 +185,41 @@ class YandexParser private constructor(client: HttpClient, override val token: S
                 val image = if (avatarsUrl == null) cover.string("fallbackUrl")
                 else (if (avatarsUrl.startsWith("//")) "https:$avatarsUrl" else avatarsUrl).trimEnd('/') + "/400x225"
 
-                items[contentId] = EpisodeModel(
-                    number = absolute,
+                items[number] = EpisodeModel(
+                    number = shift + number,
                     link = contentId,
                     title = title.string("localized") ?: title.string("original"),
                     screenshot = image
                 )
             }
-
             offset += batch.size
-            if (items.size == season.count || items.size == previousSize) break
-            if (offset > season.count * 2) throw IOException()
         }
 
-        return items.values.sortedBy(EpisodeModel::number)
+        return range.map { number ->
+            items[number] ?: EpisodeModel(
+                number = shift + number,
+                link = "$seriesId/${season.number}/$number"
+            )
+        }
     }
 
-    private suspend fun filmPage(contentId: String, season: Int, episode: Int): JsonObject {
+    private suspend fun filmPage(contentId: String, season: Int? = null, episode: Int = 1): JsonObject {
         val variables = buildJsonObject {
             put("contentUuid", contentId)
             put("isAuthorized", false)
-            put("withPrechosenEpisode", true)
-            put("seasonNumber", season)
+            put("withPrechosenEpisode", season != null)
+            put("seasonNumber", season ?: 1)
             put("episodeNumber", episode)
             put("withUserData", false)
             put("socialArgumentLimit", 0)
             put("includeSocialArgumentTypes", JsonArray(emptyList()))
         }
         val film = graphql("FilmPage", variables).obj("movieByContentUuid")
+        if (film.string("contentId") != contentId) throw IOException()
+        if (season == null) return film
+
         val selected = film.obj("episode")
         if (
-            film.string("contentId") != contentId ||
             selected.int("number") != episode ||
             selected.obj("season").int("number") != season
         ) throw IOException()
@@ -309,8 +285,8 @@ class YandexParser private constructor(client: HttpClient, override val token: S
         return json["data"] as? JsonObject ?: throw IOException()
     }
 
-    override suspend fun getPlaylistLink(parseUrl: String, quality: Int): PlaylistResult {
-        val contentId = if ('/' !in parseUrl) parseUrl
+    private suspend fun episodeId(parseUrl: String): String {
+        return if ('/' !in parseUrl) parseUrl
         else {
             val parts = parseUrl.split('/', limit = 4)
             if (parts.size != 3) throw IOException()
@@ -326,23 +302,29 @@ class YandexParser private constructor(client: HttpClient, override val token: S
                 .string("contentId")
                 ?: throw IOException()
         }
+    }
 
-        val stream = resolve(contentId)
-        val subtitles = if (stream.second != "HLS") emptyList()
-        else {
-            try {
-                loadSubtitles(stream.first, loadManifest(stream.first))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                currentCoroutineContext().ensureActive()
-                emptyList()
-            }
+    override suspend fun getPlaylistLink(parseUrl: String, quality: Int): PlaylistResult {
+        val [url, format] = resolve(episodeId(parseUrl))
+        if (format != StreamFormat.HLS) return PlaylistResult(url = url, format = format)
+
+        var tracks = emptyList<AudioTrack>()
+        val subtitles = try {
+            val manifest = loadManifest(url)
+            tracks = audioTracks(manifest).mapIndexed { index, [name, language] -> AudioTrack(index, name, language) }
+            loadSubtitles(url, manifest)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            emptyList()
         }
 
         return PlaylistResult(
-            url = stream.first,
-            subtitles = subtitles
+            url = url,
+            subtitles = subtitles,
+            format = format,
+            audioTracks = tracks
         )
     }
 
@@ -431,7 +413,7 @@ class YandexParser private constructor(client: HttpClient, override val token: S
         return url
     }
 
-    private suspend fun resolve(contentId: String): Pair<String, String> = withTimeoutOrNull(30.seconds) {
+    private suspend fun resolve(contentId: String): Pair<String, StreamFormat> = withTimeoutOrNull(30.seconds) {
         if (!contentIdRegex.matches(contentId)) throw IOException()
         val response = client.get("$PLAYER_URL/v23/player/$contentId.json") {
           //  header(HttpHeaders.UserAgent, USER_AGENT)
@@ -449,7 +431,7 @@ class YandexParser private constructor(client: HttpClient, override val token: S
         private val attribute = Regex("""(?:^|,)([A-Z0-9-]+)=("[^"]*"|[^,]*)""")
         val instance: YandexParser by lazy { YandexParser(Network.watchClient, BLANK) }
 
-        internal fun selectStream(json: JsonObject, contentId: String): Pair<String, String> {
+        internal fun selectStream(json: JsonObject, contentId: String): Pair<String, StreamFormat> {
             if (!json.string("error").isNullOrBlank()) throw IOException()
 
             val content = json.obj("content")
@@ -467,13 +449,13 @@ class YandexParser private constructor(client: HttpClient, override val token: S
                 if (!url.startsWith("https://")) continue
 
                 val type = stream.string("stream_type")
-                if (type.equals("HLS", ignoreCase = true)) return url to "HLS"
+                if (type.equals("HLS", ignoreCase = true)) return url to StreamFormat.HLS
                 if (fallback == null && type.equals("DASH", ignoreCase = true)) {
                     fallback = url
                 }
             }
 
-            return (fallback ?: throw IOException()) to "DASH"
+            return (fallback ?: throw IOException()) to StreamFormat.DASH
         }
 
         internal fun audioTracks(manifest: String): List<Pair<String, String>> {

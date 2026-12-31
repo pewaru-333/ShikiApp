@@ -5,6 +5,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
+import io.ktor.http.hostWithPortIfSpecified
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.application.shikiapp.shared.models.ui.PlaylistResult
@@ -26,12 +28,13 @@ class CollapsParser private constructor(client: HttpClient, override val token: 
         val request = client.get(parseUrl)
         val html = request.bodyAsText()
 
-        val seasonNum = request.call.request.url.parameters["season"]?.toIntOrNull()
-        val episodeNum = request.call.request.url.parameters["episode"]
+        val url = request.call.request.url
+        val seasonNum = url.parameters["season"]?.toIntOrNull()
+        val episodeNum = url.parameters["episode"]
 
         val isMovie = !html.contains("seasons:")
         val mediaJson = extractMedia(html, isMovie) ?: throw Exception()
-        val episode = if (isMovie) {
+        (val hls, val dash, val dasha, val cc) = if (isMovie) {
             try {
                 basicJson.decodeFromString<CollapsEpisodeData>(mediaJson.replace(Regex("""([{,]\s*)([a-zA-Z0-9_]+)\s*:"""), "$1\"$2\":"))
             } catch (e: Exception) {
@@ -57,7 +60,7 @@ class CollapsParser private constructor(client: HttpClient, override val token: 
             } ?: throw Exception()
         }
 
-        val subsList = episode.cc.orEmpty().mapNotNull { obj ->
+        val subsList = cc.orEmpty().mapNotNull { obj ->
             val name = (obj["name"] as? JsonPrimitive)?.contentOrNull
                 ?.trim()
                 ?.takeIf(String::isNotEmpty)
@@ -74,7 +77,7 @@ class CollapsParser private constructor(client: HttpClient, override val token: 
             SubtitleTrack(name, normalized)
         }
 
-        val mediaList = listOfNotNull(episode.dasha, episode.dash, episode.hls).mapNotNull { url ->
+        val mediaList = listOfNotNull(dasha, dash, hls).mapNotNull { url ->
             val normalized = url.trim().replace("\\/", "/")
             when {
                 normalized.isEmpty() -> null
@@ -89,11 +92,11 @@ class CollapsParser private constructor(client: HttpClient, override val token: 
             url = mediaList[0],
             fallbackUrls = mediaList.drop(1),
             subtitles = subsList,
-            headers = mapOf(
-                "Origin" to parseUrl,
-                "Referer" to "$parseUrl/",
-                "User-Agent" to (request.call.request.headers["User-Agent"].orEmpty())
-            )
+            headers = buildMap {
+                put(HttpHeaders.Origin, "${url.protocol.name}://${url.hostWithPortIfSpecified}")
+                put(HttpHeaders.Referrer, url.toString().substringBefore('#'))
+                request.call.request.headers[HttpHeaders.UserAgent]?.let { put(HttpHeaders.UserAgent, it) }
+            }
         )
     }
 

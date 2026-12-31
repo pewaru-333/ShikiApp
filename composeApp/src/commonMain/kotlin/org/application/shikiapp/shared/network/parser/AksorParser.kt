@@ -53,7 +53,7 @@ class AksorParser private constructor(client: HttpClient, override val token: St
 
         val response = basicJson.decodeFromString<AksorVideoResponse>(request.bodyAsText())
         val qualityMap = buildMap {
-            for ((name, url) in response.qualities) {
+            for ([name, url] in response.qualities) {
                 if (url.isNullOrBlank()) continue
 
                 val height = when (name) {
@@ -63,7 +63,8 @@ class AksorParser private constructor(client: HttpClient, override val token: St
                 }
 
                 if (height > 0) {
-                    put(height, if (url.startsWith("//")) "https:$url" else url)
+                    val link = url.trim().replace(" ", "%20")
+                    put(height, if (link.startsWith("//")) "https:$link" else link)
                 }
             }
         }
