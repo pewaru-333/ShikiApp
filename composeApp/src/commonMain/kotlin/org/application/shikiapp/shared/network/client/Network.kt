@@ -69,11 +69,13 @@ object Network {
 
     val client: HttpClient by lazy {
         baseClient.config {
+            install(BaseUrlResolverPlugin)
+
             install(Auth) {
                 bearer {
                     loadTokens {
-                        Preferences.token?.let {
-                            BearerTokens(it.accessToken, it.refreshToken)
+                        Preferences.token?.let { (val accessToken, val refreshToken) ->
+                            BearerTokens(accessToken, refreshToken)
                         }
                     }
 
@@ -120,8 +122,6 @@ object Network {
 
             install(RateLimit)
 
-            install(BaseUrlResolverPlugin)
-
             defaultRequest {
                 url("/api/")
             }
@@ -135,6 +135,7 @@ object Network {
             .build()
     }
 
+    val graphql by lazy { GraphQL(apollo) }
     val anime by lazy { Anime(client) }
     val manga by lazy { Manga(client) }
     val clubs by lazy { Clubs(client) }
