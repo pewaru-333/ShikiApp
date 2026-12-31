@@ -111,7 +111,7 @@ actual class VideoPlayerController : VideoPlayer(), VideoPlayer.VideoPlayerPictu
                     updateItemState()
 
                     if (keyPath == "tracks") {
-                        val index = state.audioTrackIndex
+                        val index = state.audioTrack?.index
                         if (index != null) onLoadAudioTrack(index)
                         disableEmbeddedSubtitles()
                     }
@@ -272,18 +272,26 @@ actual class VideoPlayerController : VideoPlayer(), VideoPlayer.VideoPlayerPictu
         eventListener = null
     }
 
+    actual override fun onEpisodeChange() {
+        onPause()
+        replaceItem(null)
+        clearSubtitles()
+        isReady = false
+        pendingSeek = null
+        videoSize = Size.Unspecified
+    }
+
     actual override fun onLoadVideo(url: String) {
         if (released) return
         create()
 
         player.pause()
-
         replaceItem(null)
         updatePlaying(false)
 
         isReady = false
-        playRequested = true
-        pendingSeek = null
+        playRequested = playWhenReady
+        pendingSeek = state.currentTime.takeIf { it > 0f }?.toDouble()
         videoSize = Size.Unspecified
 
         val nsUrl = NSURL.URLWithString(url)
@@ -302,7 +310,7 @@ actual class VideoPlayerController : VideoPlayer(), VideoPlayer.VideoPlayerPictu
         }
 
         replaceItem(AVPlayerItem.playerItemWithAsset(AVURLAsset(nsUrl, options)))
-        player.play()
+        if (playRequested) player.play()
         updateItemState()
 
         loadSubtitles(state.subtitles.firstOrNull { it.name == state.selectedSubtitlesTrack }?.url)
@@ -357,7 +365,6 @@ actual class VideoPlayerController : VideoPlayer(), VideoPlayer.VideoPlayerPictu
 
     actual override fun onLoadAudioTrack(index: Int) {
         if (index < 0) return
-        state.audioTrackIndex = index
 
         val currentItem = item ?: return
         if (!isReady) return
@@ -494,7 +501,7 @@ actual class VideoPlayerController : VideoPlayer(), VideoPlayer.VideoPlayerPictu
                 scope.launch {
                     if (item != currentItem) return@launch
 
-                    val index = state.audioTrackIndex
+                    val index = state.audioTrack?.index
                     if (index != null) onLoadAudioTrack(index)
                     disableEmbeddedSubtitles()
                 }
