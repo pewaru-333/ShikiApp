@@ -38,17 +38,29 @@ query AnimeList(
     }
 }
 
-query AnimeAiring($season: SeasonString) {
-    animes(kind: "tv", status: "ongoing", season: $season, order: popularity, limit: 12) {
+query CalendarAnime($season: SeasonString) {
+    trending: animes(kind: "tv", status: "ongoing", season: $season, order: popularity, limit: 12) {
+        ...AnimeBasic
+        score
+    }
+
+    random: animes(kind: "tv,movie,ona", status: "released", order: random, limit: 12, censored: true) {
         ...AnimeBasic
         score
     }
 }
 
-query AnimeRandom {
-    animes(kind: "tv,movie,ona", status: "released", order: random, limit: 12, censored: true) {
-        ...AnimeBasic
-        score
+query AnimePlayback($id: String, $franchise: String, $page: PositiveInt!) {
+    animes(ids: $id, franchise: $franchise, page: $page, limit: 50, censored: false) {
+        id
+        franchise
+        episodes
+        airedOn {
+            date
+        }
+        externalLinks {
+            ...Link
+        }
     }
 }
 
