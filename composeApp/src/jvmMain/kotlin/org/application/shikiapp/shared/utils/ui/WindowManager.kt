@@ -1,66 +1,70 @@
-@file:OptIn(ExperimentalComposeUiApi::class)
-
 package org.application.shikiapp.shared.utils.ui
 
-import androidx.compose.runtime.*
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.window.WindowPlacement
-import androidx.compose.ui.window.v2.WindowState
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import org.application.shikiapp.shared.platform.Platform
+import org.application.shikiapp.shared.platform.WindowsFullscreen
+import java.awt.Rectangle
 
 val LocalWindowManager = staticCompositionLocalOf<WindowManager> { throw IllegalStateException() }
 
-@Stable
-class WindowManager(private val windowState: WindowState, private val scope: CoroutineScope) {
-    private var bounds: DpRect? = null
-    private var resize = false
-
-    val isFullscreen: Boolean
-        get() = windowState.placement == WindowPlacement.Fullscreen
+class WindowManager(private val window: ComposeWindow) {
+    private var fullscreen: WindowsFullscreen? = null
+    private var previous: WindowPlacement? = null
+    private var bounds: Rectangle? = null
 
     fun toggleFullscreen() {
-        if (isFullscreen) {
+        if (previous != null) {
             exitFullscreen()
-        } else {
-            bounds = if (windowState.placement == WindowPlacement.Floating) windowState.bounds
-            else null
-
-            windowState.requestPlacement(WindowPlacement.Fullscreen)
+            return
         }
+
+        if (!window.isShowing || window.placement == WindowPlacement.Fullscreen) return
+        previous = window.placement
+        bounds = window.bounds
+
+        if (Platform.isWindows()) {
+            fullscreen = WindowsFullscreen.enter(window.windowHandle)
+            if (fullscreen != null) {
+                return
+            }
+        }
+
+        window.placement = WindowPlacement.Fullscreen
     }
 
     fun exitFullscreen() {
-        if (!isFullscreen) return
+        val placement = previous ?: return
+        val savedBounds = bounds ?: return
+        val isFullscreen = fullscreen
 
-        val restoreBounds = bounds
-        windowState.requestPlacement(WindowPlacement.Floating)
+        if (window.isDisplayable) {
+            if (isFullscreen == null) {
+                window.placement = WindowPlacement.Floating
 
-        scope.launch {
-            snapshotFlow { windowState.placement }.first { it == WindowPlacement.Floating }
-
-            if (restoreBounds == null) {
-                windowState.requestPlacement(WindowPlacement.Maximized)
+                if (placement == WindowPlacement.Maximized) window.placement = placement
+                else window.bounds = savedBounds
             } else {
-                val dpDelta = if (resize) 1.dp else (-1).dp
-                resize = !resize
-                windowState.requestBounds(
-                    restoreBounds.copy(
-                        right = restoreBounds.right + dpDelta,
-                        bottom = restoreBounds.bottom + dpDelta
-                    )
-                )
+                if (!isFullscreen.restore()) return
+
+                if (placement == WindowPlacement.Maximized && window.bounds != savedBounds) {
+                    window.bounds = savedBounds
+                    if (!isFullscreen.restore()) return
+                }
+
+                window.invalidate()
+                window.validate()
             }
         }
+
+        previous = null
+        fullscreen = null
+        bounds = null
     }
 }
 
 @Composable
-fun rememberWindowManager(windowState: WindowState): WindowManager {
-    val scope = rememberCoroutineScope()
-
-    return remember(windowState) { WindowManager(windowState, scope) }
-}
+fun rememberWindowManager(window: ComposeWindow) = remember(window) { WindowManager(window) }
