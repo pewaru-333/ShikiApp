@@ -7,7 +7,6 @@ import shikiapp.composeapp.generated.resources.app_name
 import org.application.shikiapp.backend.shiki.ProductServices as ShikiServices
 
 internal object ProductServices {
-    const val userAgent = "ShikiApp"
     val appName = Res.string.app_name
     val appIcon get() = Icons.AppIcon
     val authWebView: AuthWebViewContent? = null
