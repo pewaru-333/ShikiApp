@@ -2,6 +2,7 @@ package org.application.shikiapp.shared.models.ui.list
 
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.itemKey
 
 enum class ContentViewType {
     LIST_ITEM,
@@ -10,30 +11,27 @@ enum class ContentViewType {
     STAGGERED_GRID_ITEM_IMAGES
 }
 
-data class ContentSource<out T>(
+class ContentSource<out T>(
     val itemCount: Int,
     val itemProvider: (Int) -> T?,
     val itemKey: ((Int) -> Any)? = null,
-    val isLoadingRefresh: Boolean = false,
-    val isLoadingAppend: Boolean = false,
-    val isError: Boolean = false,
+    val refresh: LoadState = LoadState.NotLoading(true),
+    val append: LoadState = LoadState.NotLoading(true),
     val onRetry: () -> Unit = {}
 ) {
-    val isEmpty: Boolean get() = itemCount == 0 && !isLoadingRefresh && !isError
+    val hasAppendState: Boolean get() = append !is LoadState.NotLoading
+    val isEmpty: Boolean get() = itemCount == 0 && refresh is LoadState.NotLoading && !hasAppendState
 }
 
 fun <T : Any> LazyPagingItems<T>.asSource(key: ((T) -> Any)? = null): ContentSource<T> =
     ContentSource(
         itemCount = itemCount,
-        itemProvider = { index -> if (index < itemSnapshotList.size) this[index] else null },
-        itemKey = key?.let { k ->
-            { index ->
-                if (index < itemSnapshotList.size) itemSnapshotList[index]?.let(k) ?: index else index
-            }
+        itemProvider = { index -> if (index in 0 until itemCount) this[index] else null },
+        itemKey = itemKey(key).let { getKey ->
+            { index -> if (index in 0 until itemCount) getKey(index) else index }
         },
-        isLoadingRefresh = loadState.refresh is LoadState.Loading,
-        isLoadingAppend = loadState.append is LoadState.Loading,
-        isError = loadState.refresh is LoadState.Error || loadState.append is LoadState.Error,
+        refresh = loadState.refresh,
+        append = loadState.append,
         onRetry = ::retry
     )
 
