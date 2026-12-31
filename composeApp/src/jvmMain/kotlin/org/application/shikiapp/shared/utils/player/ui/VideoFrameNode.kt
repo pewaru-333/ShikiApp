@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import org.application.shikiapp.shared.utils.ui.VideoPlayerController
 import org.jetbrains.skia.Rect
+import org.jetbrains.skia.SamplingMode
 
 internal class VideoFrameNode(controller: VideoPlayerController) : Modifier.Node(), DrawModifierNode {
     private val state = MutableStateFlow(controller)
@@ -68,7 +69,14 @@ internal class VideoFrameNode(controller: VideoPlayerController) : Modifier.Node
             val top = (size.height - height) / 2f
 
             drawIntoCanvas {
-                it.skiaCanvas.drawImageRect(image, Rect.makeXYWH(left, top, width, height))
+                it.skiaCanvas.drawImageRect(
+                    image = image,
+                    src = Rect.makeWH(image.width.toFloat(), image.height.toFloat()),
+                    dst = Rect.makeXYWH(left, top, width, height),
+                    samplingMode = SamplingMode.LINEAR,
+                    paint = null,
+                    strict = true
+                )
             }
         }
     }
