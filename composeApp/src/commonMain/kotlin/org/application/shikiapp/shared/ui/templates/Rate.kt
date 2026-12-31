@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
-
 package org.application.shikiapp.shared.ui.templates
 
 import androidx.compose.foundation.layout.Arrangement
@@ -176,7 +174,7 @@ fun <T> RateDropMenu(
             shape = MenuDefaults.standaloneGroupShape,
         ) {
             items.fastForEachIndexed { index, item ->
-                DropdownMenuItem(
+                SelectableDropdownMenuItem(
                     selected = selected(item),
                     shapes = MenuDefaults.itemShape(index, items.size),
                     contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
