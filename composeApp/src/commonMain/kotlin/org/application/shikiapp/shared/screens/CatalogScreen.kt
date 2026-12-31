@@ -1,6 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class,
-    ExperimentalFlexBoxApi::class, ExperimentalFoundationStyleApi::class
-)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationStyleApi::class)
 
 package org.application.shikiapp.shared.screens
 
@@ -539,6 +537,7 @@ private fun Sorting(order: Order, onClick: (Order) -> Unit) {
     Column {
         ListItem(
             onClick = {},
+            verticalAlignment = Alignment.CenterVertically,
             content = { Text(stringResource(Res.string.text_sorting)) }
         )
 
@@ -571,7 +570,7 @@ private fun Sorting(order: Order, onClick: (Order) -> Unit) {
                     shape = MenuDefaults.standaloneGroupShape,
                 ) {
                     Order.entries.fastForEachIndexed { index, entry ->
-                        DropdownMenuItem(
+                        SelectableDropdownMenuItem(
                             selected = order == entry,
                             shapes = MenuDefaults.itemShape(index, Order.entries.size),
                             contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
@@ -649,7 +648,7 @@ private fun Season(
             modifier = modifier
                 .focusRequester(focusRequester)
                 .styleable(styleState, textFieldStyle),
-            inputTransformation = InputTransformation.maxLength(4).then {
+            inputTransformation = InputTransformation.maxLengthReject(4).then {
                 if (!asCharSequence().isDigitsOnly()) {
                     revertAllChanges()
                 }
@@ -715,11 +714,12 @@ private fun Score(
     val interactionSource = remember(::MutableInteractionSource)
 
     AnimatedColumn(Res.string.text_score, isExpanded, onExpandedChange) {
+        val state = rememberSliderState(value = score, steps = 8, trackRange = 1f..10f)
+        state.value = score
+
         Slider(
-            value = score,
+            state = state,
             onValueChange = onValueChange,
-            steps = 8,
-            valueRange = 1f..10f,
             interactionSource = interactionSource,
             thumb = { sliderState ->
                 Label(
@@ -839,6 +839,7 @@ private fun AnimatedColumn(
 
     ListItem(
         onClick = { onExpandedChange() },
+        verticalAlignment = Alignment.CenterVertically,
         content = { Text(stringResource(label)) },
         trailingContent = {
             IconButton(onExpandedChange) {
